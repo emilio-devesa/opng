@@ -115,6 +115,7 @@ $transaction_started = false;
 try {
     $db->begin_transaction();
     $transaction_started = true;
+    opng_instrument_transaction_start();
 
     // Global lock order (ROB-15): storage_counters -> users -> entries.
     // Taking the counter first serializes this edit with submit.php and the
@@ -311,6 +312,7 @@ try {
         opng_error_redirect('error_update_paste');
     }
     $transaction_started = false;
+    opng_instrument_transaction_end('commit');
     // Text bytes, language and topic may have changed.
     admin_metrics_invalidate($db);
 } catch (mysqli_sql_exception | RuntimeException $exception) {

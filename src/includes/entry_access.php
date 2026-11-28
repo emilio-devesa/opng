@@ -15,6 +15,8 @@ declare(strict_types=1);
 // not ask again. Replies inherit the parent's visibility, absolute expiry and
 // protection hash; a reply can therefore never make a private thread public.
 
+require_once __DIR__ . '/instrumentation.php';
+
 const OPNG_ENTRY_VISIBILITIES = ['public', 'unlisted', 'private'];
 const OPNG_ENTRY_UNLOCK_TTL = 1800;
 
@@ -330,7 +332,12 @@ function entry_protection_hash(string $password): string
 {
     // Argon2id is the preferred algorithm (10.5); PASSWORD_DEFAULT keeps older
     // PHP builds working, and password_verify() reads the stored algorithm.
-    $algorithm = defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : PASSWORD_DEFAULT;
+    $argon2id = defined('PASSWORD_ARGON2ID');
+    $algorithm = $argon2id ? PASSWORD_ARGON2ID : PASSWORD_DEFAULT;
+    opng_instrument_event('protection_hash', [
+        'algorithm' => $argon2id ? 'argon2id' : 'default',
+        'password_bytes' => strlen($password),
+    ]);
 
     return password_hash($password, $algorithm);
 }

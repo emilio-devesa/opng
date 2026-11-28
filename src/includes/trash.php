@@ -15,6 +15,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/user_quota.php';
 require_once __DIR__ . '/logging.php';
+require_once __DIR__ . '/instrumentation.php';
 
 const OPNG_TRASH_RETENTION_DAYS = 7;
 const OPNG_TRASH_PURGE_BATCH = 500;
@@ -271,6 +272,7 @@ function trash_purge_expired(
 
     while ($threads < $batchSize && time() - $started < $maxSeconds) {
         $db->begin_transaction();
+        opng_instrument_transaction_start();
         try {
             if (global_quota_lock($db) === null) {
                 throw new RuntimeException('Global storage counter is unavailable.');
@@ -301,6 +303,7 @@ function trash_purge_expired(
             $stmt->close();
             if (!is_array($root) || !is_string($root['id'] ?? null)) {
                 $db->commit();
+                opng_instrument_transaction_end('commit');
                 break;
             }
             $rootId = (string) $root['id'];
@@ -341,6 +344,7 @@ function trash_purge_expired(
 
             if ($totalEntries === 0) {
                 $db->commit();
+                opng_instrument_transaction_end('commit');
                 break;
             }
 
@@ -374,6 +378,7 @@ function trash_purge_expired(
             }
 
             $db->commit();
+            opng_instrument_transaction_end('commit');
             $purged += $totalEntries;
             $bytes += $totalBytes;
             $threads++;
@@ -383,6 +388,7 @@ function trash_purge_expired(
             } catch (Throwable $rollbackException) {
                 opng_log_exception('trash_purge_rollback_failed', $rollbackException);
             }
+            opng_instrument_transaction_end('rollback');
             throw $exception;
         }
     }

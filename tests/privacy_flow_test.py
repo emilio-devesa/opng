@@ -6,6 +6,7 @@ import contextlib
 import hashlib
 import hmac
 import http.cookiejar
+import json
 import os
 from pathlib import Path
 import re
@@ -57,6 +58,16 @@ def otp(secret):
     digest = hmac.digest(base64.b32decode(secret), counter, "sha1")
     offset = digest[-1] & 15
     return f"{(int.from_bytes(digest[offset:offset+4], 'big') & 0x7fffffff) % 1000000:06d}"
+
+
+def instrument_events(path):
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+
+
+def clear_instrument(path):
+    path.write_text("")
 
 
 @contextlib.contextmanager
@@ -212,6 +223,66 @@ def exercise(first, second, sql, directory):
     assert optional.request("/auth/security.php")[0] == 200
 
 
+def exercise_p02(first, instrument, sql):
+    """Measure the P02 hash placement with the opt-in instrumentation."""
+    guest = Browser(first)
+    user = Browser(first)
+    user.login("p02")
+    paste = dict(input_topic="p02", input_text="body", input_language="Plaintext")
+
+    page = guest.request("/pastebin.php")[2]
+    clear_instrument(instrument)
+    assert guest.request("/submit.php", dict(paste, visibility="private", protection_password="secret",
+                                             csrf_token=csrf(page)))[0] == 403
+    assert not [event for event in instrument_events(instrument) if event["event"] == "protection_hash"]
+
+    page = guest.request("/pastebin.php")[2]
+    clear_instrument(instrument)
+    guest.request("/submit.php", dict(paste, visibility="public", protection_password="secret",
+                                      captcha_answer="WRONG", csrf_token=csrf(page)))
+    assert not [event for event in instrument_events(instrument) if event["event"] == "protection_hash"]
+
+    page = user.request("/pastebin.php")[2]
+    clear_instrument(instrument)
+    assert user.request("/submit.php", dict(paste, visibility="unlisted", protection_password="secret",
+                                            csrf_token=csrf(page)))[0] == 200
+    protected_events = instrument_events(instrument)
+    assert len([event for event in protected_events if event["event"] == "protection_hash"]) == 1
+    protected_tx = [event for event in protected_events
+                    if event["event"] == "transaction" and event["outcome"] == "commit"]
+    assert len(protected_tx) == 1
+    parent = sql("SELECT id FROM entries WHERE topic='p02' AND parent_id IS NULL "
+                 "ORDER BY date DESC, id DESC LIMIT 1")
+    assert parent
+    unlock_page = user.request(f"/unlock.php?id={parent}")[2]
+    assert user.request(f"/unlock.php?id={parent}", dict(csrf_token=csrf(unlock_page),
+                                                         protection_password="secret"))[0] == 200
+
+    page = user.request("/pastebin.php")[2]
+    clear_instrument(instrument)
+    assert user.request("/submit.php", dict(paste, visibility="public", parent_id=parent,
+                                            protection_password="secret", csrf_token=csrf(page)))[0] == 200
+    assert not [event for event in instrument_events(instrument) if event["event"] == "protection_hash"]
+
+    page = user.request("/pastebin.php")[2]
+    clear_instrument(instrument)
+    assert user.request("/submit.php", dict(paste, visibility="public", csrf_token=csrf(page)))[0] == 200
+    unprotected_events = instrument_events(instrument)
+    assert not [event for event in unprotected_events if event["event"] == "protection_hash"]
+    unprotected_tx = [event for event in unprotected_events
+                      if event["event"] == "transaction" and event["outcome"] == "commit"]
+    assert len(unprotected_tx) == 1
+
+    hash_ms = float(subprocess.check_output([
+        "php", "-r",
+        "$a=defined('PASSWORD_ARGON2ID')?PASSWORD_ARGON2ID:PASSWORD_DEFAULT;"
+        "$s=microtime(true);password_hash('secret',$a);echo (microtime(true)-$s)*1000;",
+    ], text=True))
+    print("P02: protected commit %.3f ms, unprotected commit %.3f ms, single hash %.3f ms; "
+          "hash calls rejected/inherited/protected = 0/0/1"
+          % (protected_tx[0]["duration_ms"], unprotected_tx[0]["duration_ms"], hash_ms))
+
+
 def main():
     if os.environ.get("OPNG_TEST_ALLOW_DATABASE_FIXTURES") != "1":
         raise SystemExit("Enable database fixtures on a disposable server first")
@@ -230,16 +301,20 @@ def main():
     try:
         sql((ROOT/"database/schema.sql").read_text())
         hashed = subprocess.check_output(["php", "-r", "echo password_hash('fixture-pass',PASSWORD_DEFAULT);"], text=True)
-        for name, role in [("admin", "admin"), ("writer", "user"), ("secondadmin", "admin")]:
+        for name, role in [("admin", "admin"), ("writer", "user"), ("secondadmin", "admin"), ("p02", "user")]:
             sql(f"INSERT INTO users(username,email,password_hash,role) VALUES ('{name}','{name}@example.test','{hashed}','{role}')")
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
             shutil.copytree(ROOT/"src", d/"src", ignore=shutil.ignore_patterns("config.php"))
             shutil.copyfile(d/"src/config.example.php", d/"src/config.php")
+            instrument = d/"instrument.jsonl"
+            instrument.write_text("")
             env = dict(os.environ, OPNG_DB_HOST=f"{host}:{port}", OPNG_DB_NAME=database, OPNG_DB_USER=user,
-                       OPNG_DB_PASS=password, OPNG_MFA_KEY=base64.b64encode(os.urandom(32)).decode())
+                       OPNG_DB_PASS=password, OPNG_MFA_KEY=base64.b64encode(os.urandom(32)).decode(),
+                       OPNG_TEST_INSTRUMENT="1", OPNG_TEST_INSTRUMENT_FILE=str(instrument))
             with server(d, env) as first, server(d, env) as second:
                 exercise(first, second, sql, d)
+                exercise_p02(first, instrument, sql)
     finally:
         sql(f"DROP DATABASE `{database}`", False)
     print("PASS: privacy, revoked identity, MFA cancellation, version checks and concurrent enrollment")

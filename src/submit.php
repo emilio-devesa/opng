@@ -126,6 +126,7 @@ try {
     $transaction_started = false;
     $db->begin_transaction();
     $transaction_started = true;
+    opng_instrument_transaction_start();
 
     // Global lock order (ROB-15): storage_counters -> users -> entries. The
     // counter row is taken first, then the account (if any), and the parent
@@ -308,6 +309,7 @@ try {
         opng_error_redirect('error_save_paste');
     }
     $transaction_started = false;
+    opng_instrument_transaction_end('commit');
     // The dashboard aggregates changed; do not wait for the five-minute TTL.
     admin_metrics_invalidate($db);
     $db->close();
