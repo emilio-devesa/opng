@@ -1332,10 +1332,12 @@ textarea[name="input_text"] {
     align-items: center;
     gap: 0.4rem;
     margin-top: 0.75rem;
+    margin-bottom: 0.35rem;
 }
 
 #Content form .field-label-row label {
     margin-top: 0;
+    margin-bottom: 0;
 }
 
 button.field-help-trigger[type="button"] {
