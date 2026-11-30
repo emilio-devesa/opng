@@ -256,7 +256,9 @@ function opng_i18n_apply(string $html): string
         }
         $key = $node->getAttribute('data-i18n');
         if (isset($catalog[$key])) {
-            $node->textContent = $catalog[$key];
+            // Optional brand prefix for the translated <title> (layout_header.php).
+            $prefix = $node->getAttribute('data-i18n-prefix');
+            $node->textContent = $prefix . $catalog[$key];
         }
     }
 

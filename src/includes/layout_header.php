@@ -5,20 +5,34 @@ declare(strict_types=1);
 // includes/layout_header.php
 // Shared HTML header. Optional variables before the include:
 //   $page_title (string, unescaped text — the include does NOT escape the title)
+//   $page_title_i18n (string, optional catalog key for the document title)
 //   $base       (string, path prefix; '' under src/, '../' under admin/ and auth/)
 //   $show_search (bool, true in index.php to render the search form)
 //   $logged_in   (bool, derived from the session; recomputed here for convenience)
 if (!isset($base)) {
     $base = '';
 }
-$page_title = $page_title ?? 'Open Pastebin NG';
+$page_title = $page_title ?? 'OPNG';
 $logged_in = isset($_SESSION['user_id']);
 $show_search = isset($show_search) && $show_search;
 require_once(__DIR__ . '/assets.php');
 $asset_version = opng_asset_version();
+// The document title keeps the OPNG brand prefix; the index uses the bare
+// brand. data-i18n-prefix lets the server (i18n.php) and language.js re-apply
+// the prefix around the translated page title.
+$page_title_i18n_key = isset($page_title_i18n) && is_string($page_title_i18n) && $page_title_i18n !== ''
+    ? $page_title_i18n
+    : null;
+$document_title = ($page_title_i18n_key === 'title_index' || $page_title === 'OPNG' || $page_title === '')
+    ? 'OPNG'
+    : 'OPNG - ' . $page_title;
 $page_title_i18n_attribute = '';
-if (isset($page_title_i18n) && is_string($page_title_i18n)) {
-    $page_title_i18n_attribute = ' data-i18n="' . htmlspecialchars($page_title_i18n, ENT_QUOTES, 'UTF-8') . '"';
+$page_title_prefix_attribute = '';
+if ($page_title_i18n_key !== null) {
+    $page_title_i18n_attribute = ' data-i18n="' . htmlspecialchars($page_title_i18n_key, ENT_QUOTES, 'UTF-8') . '"';
+    if ($document_title !== 'OPNG') {
+        $page_title_prefix_attribute = ' data-i18n-prefix="OPNG - "';
+    }
 }
 require_once(__DIR__ . '/csrf.php');
 require_once(__DIR__ . '/i18n.php');
@@ -46,14 +60,17 @@ ob_start();
     <?php if (!empty($no_referrer)) : ?>
     <meta name="referrer" content="no-referrer">
     <?php endif; ?>
-    <title<?php echo $page_title_i18n_attribute; ?>><?php echo htmlspecialchars($page_title, ENT_QUOTES, 'UTF-8'); ?></title>
+    <title<?php echo $page_title_i18n_attribute . $page_title_prefix_attribute; ?>><?php echo htmlspecialchars($document_title, ENT_QUOTES, 'UTF-8'); ?></title>
     <link rel="stylesheet" href="<?php echo $base; ?>main.css?v=<?php echo $asset_version; ?>">
 </head>
 <body>
     <a class="skip-link" href="#Content" data-i18n="skip_to_content">Skip to content</a>
     <header id="SiteHeader">
         <div class="header-top">
-            <p class="site-name" data-i18n="title_index">Open Pastebin NG</p>
+            <a class="brand" href="<?php echo $base; ?>index.php">
+                <span class="brand-mark" aria-hidden="true">&lt;/&gt;</span>
+                <span class="brand-text">OPNG</span>
+            </a>
             <div class="header-actions">
                 <a class="header-home" href="<?php echo $base; ?>index.php" aria-label="Home" title="Home" data-i18n-aria-label="home" data-i18n-title="home"><?php echo opng_icon('home'); ?></a>
                 <div class="header-tools">

@@ -331,13 +331,13 @@ if ($parent_id !== null) {
 }
 
 // An unlisted root is deliberately absent from the listing, so the creator
-// must receive the only link that can reach it. Public roots keep the classic
-// dashboard redirect; private roots now appear in the owner's listing.
+// must receive the only link that can reach it. Public and private roots also
+// land on the new entry; their success message is rendered by view.php.
 if ($visibility === 'unlisted') {
     header("Location: view.php?id=" . urlencode($id));
     exit;
 }
 
-header("Location: index.php?msg=" . urlencode("Paste created successfully"));
+header("Location: view.php?id=" . urlencode($id) . "&msg=" . urlencode("Paste created successfully"));
 exit;
 ?>

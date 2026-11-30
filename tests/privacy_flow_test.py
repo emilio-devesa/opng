@@ -107,8 +107,10 @@ def exercise(first, second, sql, directory):
     fields = dict(paste, visibility="private", csrf_token=csrf(page))
     assert user.request("/submit.php", dict(fields, protection_password="é"*37))[0] == 400
     assert sql("SELECT COUNT(*) FROM entries") == "0"
-    assert user.request("/submit.php", fields)[0] == 200
+    created = user.request("/submit.php", fields)
+    assert created[0] == 200
     entry = sql("SELECT id FROM entries WHERE visibility='private'")
+    assert f"/view.php?id={entry}" in created[1]
     private_link = f"view.php?id={entry}"
     assert private_link not in guest.request("/index.php")[2]
     assert private_link in user.request("/index.php")[2]

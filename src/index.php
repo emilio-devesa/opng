@@ -167,7 +167,7 @@ $flash = $flash_key !== ''
     : '';
 $db->close();
 $lang_attr = 'en';
-$page_title = 'Open Pastebin NG';
+$page_title = 'OPNG';
 $page_title_i18n = 'title_index';
 $show_search = true;
 ?>
@@ -178,7 +178,7 @@ $show_search = true;
         <p class="flash-message" role="status"<?php echo $flash_key !== '' ? ' data-i18n="' . htmlspecialchars($flash_key, ENT_QUOTES, 'UTF-8') . '"' : ''; ?>><?php echo $flash; ?></p>
     <?php endif; ?>
 
-    <h1 data-i18n="latest_entries">Latest entries</h1>
+    <h1 class="visually-hidden" data-i18n="latest_entries">Latest entries</h1>
 
     <div class="list-toolbar">
         <a href="pastebin.php" class="create-link" aria-label="Create new entry" title="Create new entry" data-i18n-aria-label="create_new" data-i18n-title="create_new"><span aria-hidden="true">+</span></a>

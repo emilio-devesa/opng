@@ -309,7 +309,7 @@ For security reasons, access to **admin features** is restricted to administrato
 
 - **CAPTCHA** — generated locally with GD (160×60, noise, per-character rotation) and served with `Cache-Control: no-store`. The image is the default challenge; users who cannot read it explicitly switch to an accessible text challenge (`auth/captcha.php?mode=text`), which is rate-limited separately. Each challenge allows three attempts before it is discarded. No external service or API key is required.
 
-- **Design** — `src/main.css` uses CSS design tokens (`:root` / `body.dark-mode`) for both light and dark themes, a responsive layout and `prefers-reduced-motion` support. The shared layout lives in `includes/layout_header.php` / `includes/layout_footer.php` (header with title, theme toggle, language selector, auth chips and search; footer with copyright and links). The view page presents *View / Edit / Reply / History* as tabs.
+- **Design** — `src/main.css` uses CSS design tokens (`:root` / `body.dark-mode`) for both light and dark themes, a responsive layout and `prefers-reduced-motion` support. The shared layout lives in `includes/layout_header.php` / `includes/layout_footer.php` (header with the OPNG brand that links home, theme toggle, language selector, auth chips and search; footer with the back-to-top control and the version link to the project website). The view page presents *View / Edit / Reply / History* as tabs.
 
 ---
 

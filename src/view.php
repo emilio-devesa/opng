@@ -135,7 +135,7 @@ $csrf_token = csrf_token();
 $lang_attr = 'en';
 $page_title = $array['topic'];
 $base = '';
-// Messages arriving through ?msg= (for example after editing the paste in update.php)
+// Messages arriving through ?msg= (for example after creating or editing the paste).
 $flash_message = http_string_parameter($_GET, 'msg', 128) ?? '';
 
 // Real relationship: the entry is a reply or has at least one reply.
@@ -260,6 +260,7 @@ $highlight_language_class = match (strtolower($language)) {
 $highlight_enabled = $highlight_language_class !== 'language-plaintext';
 $highlight_manual = $highlight_enabled && $text_bytes > OPNG_MAX_AUTO_HIGHLIGHT_BYTES;
 $flash_key = match ($flash_message) {
+    'Paste created successfully' => 'paste_created',
     'Paste updated successfully' => 'paste_updated',
     default => '',
 };

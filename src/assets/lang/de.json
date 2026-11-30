@@ -1,5 +1,5 @@
 {
-    "title_index": "Open Pastebin NG",
+    "title_index": "OPNG",
     "welcome": "Willkommen bei Open Pastebin NG!",
     "list_all": "Liste der Einträge",
     "id": "ID",
@@ -18,7 +18,7 @@
     "login": "Anmelden",
     "logout": "Abmelden",
     "register": "Registrieren",
-    "title_pastebin": "Open Pastebin NG - Neuen Eintrag erstellen",
+    "title_pastebin": "Neuen Eintrag erstellen",
     "topic:": "Thema:",
     "select_language:": "Sprache wählen:",
     "text": "Gib deinen Text hier ein",

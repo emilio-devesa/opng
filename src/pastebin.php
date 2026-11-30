@@ -34,7 +34,7 @@ try {
 $is_guest = !isset($_SESSION['user_id']);
 
 $lang_attr = 'en';
-$page_title = 'Open Pastebin NG - Create New Entry';
+$page_title = 'Create New Entry';
 $page_title_i18n = 'title_pastebin';
 $base = '';
 require(__DIR__ . "/includes/layout_header.php");

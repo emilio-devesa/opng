@@ -1,5 +1,5 @@
 {
-    "title_index": "Open Pastebin NG",
+    "title_index": "OPNG",
     "welcome": "欢迎来到 Open Pastebin NG！",
     "list_all": "条目列表",
     "id": "ID",
@@ -18,7 +18,7 @@
     "login": "登录",
     "logout": "退出登录",
     "register": "注册",
-    "title_pastebin": "Open Pastebin NG - 创建新条目",
+    "title_pastebin": "创建新条目",
     "topic:": "主题：",
     "select_language:": "选择语言：",
     "text": "在此输入您的文本",
