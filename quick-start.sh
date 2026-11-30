@@ -6,7 +6,7 @@ mode=${1:-}
 case "$mode" in classic|apple) ;; *) echo 'Usage: sh quick-start.sh classic|apple' >&2; exit 2;; esac
 mkdir opng-local || { echo 'Use a new directory; opng-local must not exist.' >&2; exit 1; }
 cd opng-local
-git clone -q --depth 1 --branch v1.2.0 https://github.com/emilio-devesa/opng.git app
+git clone -q --depth 1 --branch v1.3.0 https://github.com/emilio-devesa/opng.git app
 runtime=$(openssl rand -hex 24)
 migration=$(openssl rand -hex 24)
 admin=$(openssl rand -hex 16)
@@ -66,18 +66,18 @@ until container exec opng-db healthcheck.sh --connect --innodb_initialized >/dev
     sleep 1
 done
 provision '%' | container exec -i opng-db sh -c 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" exec mariadb -uroot'
-container build -t opng-local:1.2.0 -f app/deploy/apple-container/Containerfile app
+container build -t opng-local:1.3.0 -f app/deploy/apple-container/Containerfile app
 container run --rm --network opng-net --env-file installer.env \
-    --entrypoint php opng-local:1.2.0 src/install.php
-# v1.2.0 start.sh expects a root setting even when MariaDB is already running.
+    --entrypoint php opng-local:1.3.0 src/install.php
+# v1.3.0 start.sh expects a root setting even when MariaDB is already running.
 # Its app environment excludes this setting; migration settings stay separate.
 cp runtime.env opng.env
 sed 's/^MARIADB_ROOT_PASSWORD=/OPNG_DB_ROOT_PASSWORD=/' db.env >> opng.env
 printf 'OPNG_AUTO_MIGRATE=0\n' >> opng.env
-sh app/deploy/apple-container/start.sh --env "$PWD/opng.env" --image opng-local:1.2.0
+sh app/deploy/apple-container/start.sh --env "$PWD/opng.env" --image opng-local:1.3.0
 cp runtime.env admin.env
 printf 'OPNG_ADMIN_PASSWORD=%s\n' "$admin" >> admin.env
 trap 'rm -f admin.env' EXIT
-container run --rm --network opng-net --env-file admin.env --entrypoint php opng-local:1.2.0 \
+container run --rm --network opng-net --env-file admin.env --entrypoint php opng-local:1.3.0 \
     tools/create_admin.php --username=admin --email=admin@example.test --if-empty
 echo 'Open http://127.0.0.1:8080; use admin@example.test and the password in opng-local/admin-password.'
