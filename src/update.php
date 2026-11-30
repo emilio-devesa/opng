@@ -55,21 +55,13 @@ if ($validation_error !== null) {
 // Access fields are only meaningful for thread roots. Replies inherit the
 // parent's visibility, expiry and password protection, so their edit form does
 // not post these values and the transaction leaves them untouched (10.5).
-$visibility = http_string_parameter($_POST, 'visibility', 16, false) ?? 'public';
-if (!entry_visibility_valid($visibility)) {
-    opng_error_redirect('error_visibility_invalid');
+$access_input = entry_access_input($_POST, true);
+if (is_string($access_input)) {
+    opng_error_redirect($access_input);
 }
-$expiry_option = http_string_parameter($_POST, 'expiry', 16, false) ?? 'never';
-if (!array_key_exists($expiry_option, entry_expiry_options())) {
-    opng_error_redirect('error_expiry_invalid');
-}
-$protection_password = http_string_parameter($_POST, 'protection_password', 72, false);
-$protection_error = entry_protection_error($protection_password);
-if ($protection_error !== null) {
-    opng_error_redirect($protection_error);
-}
-$expires_at = entry_expiry_from_option($expiry_option);
-$remove_protection = ($_POST['remove_protection'] ?? null) === 'yes';
+$visibility = $access_input['visibility'];
+$protection_password = $access_input['password'];
+$remove_protection = $access_input['remove'];
 
 // Language: allowlist (same as in submit.php)
 try {
@@ -87,10 +79,43 @@ if (!$db) {
     opng_error_redirect('error_database_unavailable');
 }
 
+// Hashing is expensive, so prepare it before the transaction and outside every
+// lock. This preflight only decides whether the request is worth hashing:
+// the requester must already be the owner or an administrator, and the entry
+// must be a thread root. Authorization and the final state are revalidated
+// inside the locked transaction (P02).
+$protection_hash = null;
+$preflightUser = http_positive_integer($_SESSION['user_id'] ?? null);
+$preflightRole = is_string($_SESSION['role'] ?? null) ? $_SESSION['role'] : 'guest';
+$preflight = $db->prepare('SELECT user_id, depth FROM entries WHERE id = ?');
+if ($preflight && $preflightUser !== null) {
+    $preflight->bind_param('s', $id);
+    $preflight->execute();
+    $preflightResult = $preflight->get_result();
+    $preflightRow = $preflightResult ? $preflightResult->fetch_assoc() : null;
+    if ($preflightResult instanceof mysqli_result) {
+        $preflightResult->free();
+    }
+    $preflight->close();
+    if (
+        is_array($preflightRow)
+        && (int) ($preflightRow['depth'] ?? 0) === 0
+        && $protection_password !== ''
+        && paste_owner_can_manage(
+            $preflightUser,
+            $preflightRole,
+            $preflightRow['user_id'] !== null ? (int) $preflightRow['user_id'] : null
+        )
+    ) {
+        $protection_hash = entry_protection_hash($protection_password);
+    }
+}
+
 $transaction_started = false;
 try {
     $db->begin_transaction();
     $transaction_started = true;
+    opng_instrument_transaction_start();
 
     // Global lock order (ROB-15): storage_counters -> users -> entries.
     // Taking the counter first serializes this edit with submit.php and the
@@ -226,12 +251,18 @@ try {
     // keeps the inherited values from the parent (10.5).
     $is_root = (int) ($entry['depth'] ?? 0) === 0;
     if ($is_root) {
+        $expires_at = $access_input['expiry'] === 'keep'
+            ? $entry['expires_at']
+            : entry_expiry_from_option($access_input['expiry']);
         $root_id = is_string($entry['root_id'] ?? null) && $entry['root_id'] !== ''
             ? $entry['root_id']
             : $id;
         $new_protection_hash = $entry['protection_hash'] ?? null;
-        if ($protection_password !== null && $protection_password !== '') {
-            $new_protection_hash = entry_protection_hash($protection_password);
+        if ($protection_password !== '') {
+            if ($protection_hash === null) {
+                throw new RuntimeException('Protection hash was not prepared before the lock.');
+            }
+            $new_protection_hash = $protection_hash;
         } elseif ($remove_protection) {
             $new_protection_hash = null;
         }
@@ -281,6 +312,7 @@ try {
         opng_error_redirect('error_update_paste');
     }
     $transaction_started = false;
+    opng_instrument_transaction_end('commit');
     // Text bytes, language and topic may have changed.
     admin_metrics_invalidate($db);
 } catch (mysqli_sql_exception | RuntimeException $exception) {

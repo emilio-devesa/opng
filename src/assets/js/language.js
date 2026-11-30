@@ -79,7 +79,9 @@
                 // Do not destroy nested markup (for example an emoji plus a
                 // visually-hidden label inside the same control).
                 if (el.querySelector("*")) return;
-                el.textContent = data[key];
+                // Optional brand prefix for the translated <title>.
+                const prefix = el.getAttribute("data-i18n-prefix") || "";
+                el.textContent = prefix + data[key];
             });
             ["aria-label", "placeholder", "title", "alt"].forEach(attribute => {
                 document.querySelectorAll(`[data-i18n-${attribute}]`).forEach(el => {

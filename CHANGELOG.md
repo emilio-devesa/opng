@@ -1,6 +1,34 @@
 # Open Pastebin NG - Changelog
 ============================
 
+## Version 1.3.0 (2026-11-30)
+
+### Security and access control
+- **S01/S02:** the read-only API withholds protected paste bodies from valid tokens and reports the detail as not found; trash actions are authorized against the thread root instead of the selected reply.
+- **H01:** protected-thread unlocks belong to the authenticated identity and are cleared on sign-in and on identity revocation.
+- **MFA:** enrollment and confirmation are bound to the account state, recovery codes are one-time, and classic installs load `config.php` before the MFA key is read. The enrollment and security pages show a locally generated QR code and present the secret, `otpauth` URI and recovery codes in a readable layout.
+- New sessions use a cookie-safe 5-bit session-ID alphabet (48 characters, 240 bits); existing session IDs remain valid.
+- **P02:** protection passwords are hashed only after admission and outside database locks.
+- Private paste access is enforced consistently for guests, authors and administrators. Unlisted roots redirect their creator to `view.php`, the page that exposes the only reachable link.
+
+### Data integrity, backups and limits
+- **D01/D02:** restores preserve empty text and binary values and validate the restored table inventory on a separate verifier instance (`OPNG_VERIFY_DB_*`).
+- **P01:** dumps, encryption, S3 uploads and verification are streamed; encrypted backups use the chunked `OPNGBK2` format, and `OPNGBK1` archives remain readable.
+- **P03:** the trash purge processes one thread per transaction with thread/time budgets and resumes the remaining backlog on the next run.
+- **P04:** API `last_used_at` is recorded only for admitted requests, at most once per minute per token.
+- Migrations run in isolation, deployment profiles harden Apache, Nginx and PHP-FPM, thread expiry keeps its UTC value on edit, trash restore is serialized with purge, and backup retention only touches generated files.
+
+### Listing, layout and usability
+- The home listing shows public entries plus the viewer's own private entries; administrators see every visibility, and unlisted entries stay hidden from everyone else. The guest private-entry notice links to the sign-in form, and the visibility/password fields have accessible inline help.
+- New public, private and unlisted entries land on `view.php` with the localized success message; replies already did.
+- The header is now the `</>` OPNG brand linking home, document titles use the `OPNG - ...` prefix, the redundant index heading is visually hidden, and the footer keeps the back-to-top control plus only the version link.
+- Inline help icons and the creation-form quota notice and CAPTCHA frame are aligned with their labels.
+
+### Packaging, CI and documentation
+- CI publishes multi-architecture container images (linux/amd64 and linux/arm64) with SBOM/provenance attestations and portable OCI/Docker archives; a manual release-assets workflow rebuilds and attaches classic artifacts to an existing tag.
+- CI fixes cover tag-safe PR container builds, the MySQL `REFERENCES` grant, PHPStan configuration, PHP 8.2/8.5, accessibility checks and SIGPIPE. Required database jobs fail instead of skipping when a fixture is unavailable, and `v*-development` pushes run the suite.
+- Added `AGENTS.md` and updated the README, security, backup/restore, architecture, performance, website and deployment guides, plus the i18n catalogs and contract/integration tests.
+
 ## Version 1.2.0 (2026-11-18)
 
 ### Phase 8 — Security and UX fixes

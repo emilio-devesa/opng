@@ -79,6 +79,17 @@ expect_i18n(str_contains($translated, '<strong>Keep nested markup</strong>'), 'n
 expect_i18n(!str_contains($translated, '<?xml'), 'the temporary XML declaration is removed', $failures);
 expect_i18n(opng_t('no_entries') === 'Todavía no hay entradas.', 'opng_t resolves catalog keys', $failures);
 
+// The document title keeps the brand prefix when the page title is translated.
+$prefixed_html = '<!DOCTYPE html><html lang="en"><head>'
+    . '<title data-i18n="title_pastebin" data-i18n-prefix="OPNG - ">OPNG - Create New Entry</title>'
+    . '</head><body></body></html>';
+$prefixed = opng_i18n_apply($prefixed_html);
+expect_i18n(
+    str_contains($prefixed, '>OPNG - Crear Nueva Entrada</title>'),
+    'data-i18n-prefix keeps the brand prefix while translating the document title',
+    $failures
+);
+
 // Preformatted paste payloads bypass the DOM pass: translating a <pre> or the
 // edit <textarea> cannot change anything inside them, and serializing a 1 MiB
 // payload is what PERF-14 removed.

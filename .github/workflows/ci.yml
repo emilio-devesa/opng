@@ -2,11 +2,17 @@ name: CI
 
 on:
   push:
-    branches: [main, master, v0.8-development, v0.9-development, v1.0-development, v1.1-development, v1.2.0-development]
+    branches: [main, master, 'v*-development']
   pull_request:
 
 permissions:
   contents: read
+
+# A push and its pull_request event describe the same branch. Keep one run for
+# the newest commit instead of validating both copies.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
 
 jobs:
   lint:
@@ -165,7 +171,9 @@ jobs:
         run: php tests/release_contract_test.php
 
       - name: Apple Container contracts regression test
-        run: php tests/container_contract_test.php
+        run: |
+          php tests/container_contract_test.php
+          sh tests/container_migration_test.sh
 
   accessibility:
     name: HTML validation and axe accessibility
@@ -287,6 +295,8 @@ jobs:
         run: composer phpcs
 
   database-install:
+    env:
+      OPNG_TEST_REQUIRE_DATABASE_FIXTURES: '1'
     name: MySQL Linux installation and privilege test
     runs-on: ubuntu-latest
     services:
@@ -433,14 +443,16 @@ jobs:
           OPNG_TEST_DB_PASS: ci-root-password
         run: php tests/lock_order_integration_test.php
 
-      - name: Verify concurrent writes, quota and counters
+      - name: Verify concurrent writes, quota, counters and privacy flows
         env:
           OPNG_TEST_ALLOW_DATABASE_FIXTURES: '1'
           OPNG_TEST_DB_HOST: 127.0.0.1
           OPNG_TEST_DB_PORT: '3306'
           OPNG_TEST_DB_USER: root
           OPNG_TEST_DB_PASS: ci-root-password
-        run: php tests/write_concurrency_integration_test.php
+        run: |
+          php tests/write_concurrency_integration_test.php
+          python3 tests/privacy_flow_test.py
 
       - name: Verify database/schema.sql matches the CLI installer
         env:
@@ -484,6 +496,8 @@ jobs:
           test "$(mysql --protocol=TCP -h 127.0.0.1 -uroot -pci-root-password --batch --skip-column-names -e "SELECT COUNT(*) FROM opng_ambiguous.entries WHERE id = 2")" = "1"
 
   database-mariadb:
+    env:
+      OPNG_TEST_REQUIRE_DATABASE_FIXTURES: '1'
     name: MariaDB Linux installation and privilege test
     runs-on: ubuntu-latest
     services:
@@ -626,14 +640,16 @@ jobs:
           OPNG_TEST_DB_PASS: ci-root-password
         run: php tests/lock_order_integration_test.php
 
-      - name: Verify concurrent writes, quota and counters
+      - name: Verify concurrent writes, quota, counters and privacy flows
         env:
           OPNG_TEST_ALLOW_DATABASE_FIXTURES: '1'
           OPNG_TEST_DB_HOST: 127.0.0.1
           OPNG_TEST_DB_PORT: '3306'
           OPNG_TEST_DB_USER: root
           OPNG_TEST_DB_PASS: ci-root-password
-        run: php tests/write_concurrency_integration_test.php
+        run: |
+          php tests/write_concurrency_integration_test.php
+          python3 tests/privacy_flow_test.py
 
       - name: Verify database/schema.sql matches the CLI installer
         env:

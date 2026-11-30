@@ -15,8 +15,39 @@ declare(strict_types=1);
 // not ask again. Replies inherit the parent's visibility, absolute expiry and
 // protection hash; a reply can therefore never make a private thread public.
 
+require_once __DIR__ . '/instrumentation.php';
+
 const OPNG_ENTRY_VISIBILITIES = ['public', 'unlisted', 'private'];
 const OPNG_ENTRY_UNLOCK_TTL = 1800;
+
+/**
+ * Defaults apply to absent fields only. A malformed field must never
+ * silently turn a protected, private or expiring paste into a public one.
+ * @param array<string, mixed> $input
+ * @return array{visibility:string, expiry:string, password:string, remove:bool}|string error key on failure
+ */
+function entry_access_input(array $input, bool $editing = false): array|string
+{
+    $fields = $input + ['visibility' => 'public', 'expiry' => $editing ? 'keep' : 'never', 'protection_password' => ''];
+    if (!is_string($fields['visibility']) || !entry_visibility_valid($fields['visibility'])) {
+        return 'error_visibility_invalid';
+    }
+    if (
+        !is_string($fields['expiry'])
+        || (!isset(entry_expiry_options()[$fields['expiry']]) && !($editing && $fields['expiry'] === 'keep'))
+    ) {
+        return 'error_expiry_invalid';
+    }
+    $password = $fields['protection_password'];
+    if (!is_string($password) || str_contains($password, "\0") || entry_protection_error($password) !== null) {
+        return 'error_protection_password';
+    }
+    $remove = array_key_exists('remove_protection', $input);
+    if ($remove && ($input['remove_protection'] !== 'yes' || $password !== '')) {
+        return 'error_protection_password';
+    }
+    return ['visibility' => $fields['visibility'], 'expiry' => $fields['expiry'], 'password' => $password, 'remove' => $remove];
+}
 
 /**
  * Whether a visibility value is accepted by the schema.
@@ -80,31 +111,6 @@ function entry_expiry_from_option(mixed $option, ?int $now = null): ?string
 }
 
 /**
- * Normalize an expiry option from a stored absolute value. Used by the edit
- * form when the remaining lifetime does not match a preset exactly.
- */
-function entry_expiry_option_for(?string $expiresAt): string
-{
-    if ($expiresAt === null || $expiresAt === '') {
-        return 'never';
-    }
-
-    try {
-        $expiry = new DateTimeImmutable($expiresAt);
-    } catch (Exception) {
-        return 'never';
-    }
-    $remaining = $expiry->getTimestamp() - time();
-    foreach (['1h' => 3600, '1d' => 86400, '7d' => 604800, '30d' => 2592000] as $option => $seconds) {
-        if (abs($remaining - $seconds) <= 300) {
-            return $option;
-        }
-    }
-
-    return 'never';
-}
-
-/**
  * @param array<string, mixed> $entry
  */
 function entry_is_deleted(array $entry): bool
@@ -123,7 +129,7 @@ function entry_is_expired(array $entry, ?int $now = null): bool
     }
 
     try {
-        return (new DateTimeImmutable($expiresAt))->getTimestamp() <= ($now ?? time());
+        return (new DateTimeImmutable($expiresAt, new DateTimeZone('UTC')))->getTimestamp() <= ($now ?? time());
     } catch (Exception) {
         return true;
     }
@@ -139,8 +145,51 @@ function entry_public_filter_sql(string $alias = 'entries'): string
     }
 
     return "{$alias}.deleted_at IS NULL"
-        . " AND ({$alias}.expires_at IS NULL OR {$alias}.expires_at > NOW())"
+        . " AND ({$alias}.expires_at IS NULL OR {$alias}.expires_at > UTC_TIMESTAMP())"
         . " AND {$alias}.visibility = 'public'";
+}
+
+/**
+ * SQL predicate for the listing as seen by the current viewer.
+ *
+ * Guests see public entries only. Signed-in users also see their own private
+ * entries, while administrators see every visibility. Unlisted entries stay
+ * out of the listing for everyone except administrators; they remain reachable
+ * by link. Deleted and expired entries never appear.
+ *
+ * @return array{sql: string, params: list<int>}
+ */
+function entry_listing_filter_sql(string $alias, ?int $user_id, string $role): array
+{
+    if (preg_match('/\A[a-z_][a-z0-9_]*\z/', $alias) !== 1) {
+        throw new InvalidArgumentException('Invalid entry table alias.');
+    }
+
+    $sql = "{$alias}.deleted_at IS NULL"
+        . " AND ({$alias}.expires_at IS NULL OR {$alias}.expires_at > UTC_TIMESTAMP())";
+
+    if ($role === 'admin' && $user_id !== null) {
+        return ['sql' => $sql, 'params' => []];
+    }
+
+    if ($role === 'user' && $user_id !== null) {
+        return [
+            'sql' => $sql
+                . " AND ({$alias}.visibility = 'public'"
+                . " OR ({$alias}.visibility = 'private' AND {$alias}.user_id = ?))",
+            'params' => [$user_id],
+        ];
+    }
+
+    return ['sql' => $sql . " AND {$alias}.visibility = 'public'", 'params' => []];
+}
+
+/**
+ * SQL predicate for API detail. A read token does not unlock a paste.
+ */
+function entry_api_content_filter_sql(): string
+{
+    return entry_public_filter_sql('entries') . ' AND entries.protection_hash IS NULL';
 }
 
 /**
@@ -283,7 +332,12 @@ function entry_protection_hash(string $password): string
 {
     // Argon2id is the preferred algorithm (10.5); PASSWORD_DEFAULT keeps older
     // PHP builds working, and password_verify() reads the stored algorithm.
-    $algorithm = defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : PASSWORD_DEFAULT;
+    $argon2id = defined('PASSWORD_ARGON2ID');
+    $algorithm = $argon2id ? PASSWORD_ARGON2ID : PASSWORD_DEFAULT;
+    opng_instrument_event('protection_hash', [
+        'algorithm' => $argon2id ? 'argon2id' : 'default',
+        'password_bytes' => strlen($password),
+    ]);
 
     return password_hash($password, $algorithm);
 }

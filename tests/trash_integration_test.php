@@ -94,8 +94,8 @@ function trash_counter_state(mysqli $db): array
 }
 
 if (getenv('OPNG_TEST_ALLOW_DATABASE_FIXTURES') !== '1') {
-    echo "SKIP: set OPNG_TEST_ALLOW_DATABASE_FIXTURES=1 to run the trash integration test.\n";
-    exit(0);
+    require_once __DIR__ . '/fixture_skip.php';
+    fixture_skip("set OPNG_TEST_ALLOW_DATABASE_FIXTURES=1 to run the trash integration test.");
 }
 
 $host = getenv('OPNG_TEST_DB_HOST') ?: '127.0.0.1';
@@ -104,8 +104,8 @@ $user = getenv('OPNG_TEST_DB_USER') ?: '';
 $password = getenv('OPNG_TEST_DB_PASS') ?: '';
 
 if ($user === '') {
-    fwrite(STDERR, "SKIP: set OPNG_TEST_DB_USER (and OPNG_TEST_DB_PASS) to run the trash integration test.\n");
-    exit(0);
+    fwrite(STDERR, "FAIL: set OPNG_TEST_DB_USER (and OPNG_TEST_DB_PASS) to run the trash integration test.\n");
+    exit(1);
 }
 
 $name = 'opng_trash_' . strtolower(bin2hex(random_bytes(4)));
@@ -127,8 +127,8 @@ try {
     $admin = new mysqli($host, $user, $password, null, $port);
     $admin->set_charset('utf8mb4');
 } catch (mysqli_sql_exception $exception) {
-    fwrite(STDERR, 'SKIP: could not connect to the disposable test server: ' . $exception->getMessage() . "\n");
-    exit(0);
+    fwrite(STDERR, 'FAIL: could not connect to the disposable test server: ' . $exception->getMessage() . "\n");
+    exit(1);
 }
 
 try {
@@ -167,7 +167,8 @@ try {
     trash_seed_counters($db);
     trash_assert(trash_counter_state($db) === ['bytes' => 39, 'entries' => 4], 'counters start from the authoritative rows');
 
-    $updated = trash_soft_delete_thread($db, 'trash-reply');
+    trash_assert(trash_soft_delete_thread($db, 'trash-reply', $reply_id, 'user') === 0, 'reply owner cannot trash the thread');
+    $updated = trash_soft_delete_thread($db, 'trash-reply', $owner_id, 'user');
     trash_assert($updated === 3, 'deleting a reply moves the whole thread to the trash');
     $live = $db->query("SELECT deleted_at FROM entries WHERE id = 'live-root'")->fetch_assoc();
     trash_assert(is_array($live) && $live['deleted_at'] === null, 'unrelated threads stay live');
@@ -190,7 +191,7 @@ try {
     $live_count = (int) $db->query('SELECT COUNT(*) AS total FROM entries WHERE deleted_at IS NULL')->fetch_assoc()['total'];
     trash_assert($live_count === 4, 'the restored thread is live again');
 
-    trash_soft_delete_thread($db, 'trash-root');
+    trash_soft_delete_thread($db, 'trash-root', $reply_id, 'admin');
     $refused = false;
     try {
         $refused = trash_purge_thread($db, 'live-root') === false;
@@ -214,15 +215,71 @@ try {
     trash_insert_entry($db, 'old-root', null, 'old-root', 0, $owner_id, $owner_name, 'old root');
     trash_insert_entry($db, 'old-reply', 'old-root', 'old-root', 1, $reply_id, $reply_name, 'old reply');
     trash_seed_counters($db);
-    trash_soft_delete_thread($db, 'old-root');
+    trash_soft_delete_thread($db, 'old-root', $owner_id, 'admin');
     $old = gmdate('Y-m-d H:i:s', time() - (30 * 86400));
     $db->query("UPDATE entries SET deleted_at = '{$old}' WHERE root_id = 'old-root'");
+    $other = new mysqli($host, $user, $password, $name, $port);
+    $other->query('SET SESSION innodb_lock_wait_timeout = 1');
+    // Hold only the global row. Neither operation may reach the thread.
+    $db->begin_transaction();
+    global_quota_lock($db);
+    foreach ([
+        fn () => trash_restore_thread($other, 'old-reply'),
+        fn () => trash_purge_expired($other, 7),
+    ] as $operation) {
+        $blocked = false;
+        try {
+            $operation();
+        } catch (mysqli_sql_exception $exception) {
+            $blocked = $exception->getCode() === 1205;
+        }
+        trash_assert($blocked, 'the operation waits for the global lock');
+    }
+    $db->commit();
+    trash_assert(trash_restore_thread($other, 'old-reply') === 2, 'restore wins before purge');
+    trash_assert(trash_purge_expired($db, 7)['purged'] === 0, 'purge skips restored rows');
+    $checkCounters = static function () use ($db): void {
+        $rows = $db->query('SELECT COUNT(*), SUM(OCTET_LENGTH(text)) FROM entries')->fetch_row();
+        trash_assert(trash_counter_state($db) === ['bytes' => (int) $rows[1], 'entries' => (int) $rows[0]], 'global totals match rows');
+        $bad = $db->query('SELECT id FROM users WHERE used_bytes <> (SELECT COALESCE(SUM(OCTET_LENGTH(text)),0) FROM entries WHERE user_id = users.id)');
+        trash_assert($bad->num_rows === 0, 'each account matches its rows');
+    };
+    $checkCounters();
+    trash_soft_delete_thread($db, 'old-root', $owner_id, 'admin');
+    $db->query("UPDATE entries SET deleted_at = '{$old}' WHERE root_id = 'old-root'");
     $result = trash_purge_expired($db, 7);
+    trash_assert(trash_restore_thread($other, 'old-reply') === 0, 'restore cannot revive purged rows');
+    $checkCounters();
+    $other->close();
     trash_assert($result['purged'] === 2 && $result['bytes'] === 17, 'the scheduled purge removes only expired trashed rows');
     trash_assert(
         trash_counter_state($db) === ['bytes' => 9, 'entries' => 1],
         'the scheduled purge keeps the counters aligned'
     );
+
+    // A large backlog is drained by bounded runs that resume on the next call.
+    foreach (['batch-a', 'batch-b', 'batch-c'] as $index => $batchId) {
+        trash_insert_entry($db, $batchId, null, $batchId, 0, $owner_id, $owner_name, 'batch ' . $index);
+    }
+    trash_seed_counters($db);
+    foreach (['batch-a', 'batch-b', 'batch-c'] as $batchId) {
+        trash_soft_delete_thread($db, $batchId, $owner_id, 'admin');
+    }
+    $db->query(
+        "UPDATE entries SET deleted_at = '{$old}' WHERE id IN ('batch-a', 'batch-b', 'batch-c')"
+    );
+    $firstRun = trash_purge_expired($db, 7, 2, 20);
+    trash_assert(
+        $firstRun['threads'] === 2 && $firstRun['purged'] === 2 && $firstRun['remaining'] === 1,
+        'a bounded purge stops after its thread budget and reports the backlog'
+    );
+    $checkCounters();
+    $secondRun = trash_purge_expired($db, 7, 2, 20);
+    trash_assert(
+        $secondRun['threads'] === 1 && $secondRun['remaining'] === 0,
+        'the next purge run resumes and drains the remaining backlog'
+    );
+    $checkCounters();
 
     $db->close();
     $admin->query("DROP DATABASE `{$name}`");

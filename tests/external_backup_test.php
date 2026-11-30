@@ -102,22 +102,55 @@ backup_assert(
 backup_assert(external_backup_decrypt($encrypted) === $plain, 'encrypted backups decrypt to the original');
 backup_assert(external_backup_decrypt($plain) === $plain, 'unencrypted backups pass through');
 
-$tampered = base64_decode(substr($encrypted, strlen(OPNG_EXTERNAL_BACKUP_MAGIC)), true);
-if (!is_string($tampered)) {
-    backup_fail('encrypted payload is valid base64');
+$tampered = $encrypted;
+$headerLength = strlen(OPNG_EXTERNAL_BACKUP_MAGIC);
+$frameLength = unpack('Nlength', substr($tampered, $headerLength, 4))['length'] ?? 0;
+if (!is_int($frameLength) || $frameLength < 1) {
+    backup_fail('encrypted payload carries a chunk frame');
 }
-$tampered[strlen($tampered) - 1] = chr(ord($tampered[strlen($tampered) - 1]) ^ 0x01);
+$cipherLast = $headerLength + 4 + 12 + 16 + $frameLength - 1;
+$tampered[$cipherLast] = chr(ord($tampered[$cipherLast]) ^ 0x01);
 $tamper_rejected = false;
 try {
-    external_backup_decrypt(OPNG_EXTERNAL_BACKUP_MAGIC . base64_encode($tampered));
+    external_backup_decrypt($tampered);
 } catch (RuntimeException) {
     $tamper_rejected = true;
 }
 backup_assert($tamper_rejected, 'tampered encrypted backups fail authentication');
 
-$old = $directory . '/opng-old.sql';
-$old_enc = $directory . '/opng-old.enc';
-$new = $directory . '/opng-new.sql';
+$truncated = substr($encrypted, 0, -6);
+$truncation_rejected = false;
+try {
+    external_backup_decrypt($truncated);
+} catch (RuntimeException) {
+    $truncation_rejected = true;
+}
+backup_assert($truncation_rejected, 'truncated encrypted backups are rejected');
+
+// OPNGBK1 files written by earlier releases must remain readable.
+$legacyIv = random_bytes(12);
+$legacyTag = '';
+$legacyKey = external_backup_key();
+if ($legacyKey === null) {
+    backup_fail('the backup key is configured');
+}
+$legacyCipher = openssl_encrypt($plain, 'aes-256-gcm', $legacyKey, OPENSSL_RAW_DATA, $legacyIv, $legacyTag);
+if (!is_string($legacyCipher)) {
+    backup_fail('the legacy fixture could be encrypted');
+}
+$legacy = OPNG_EXTERNAL_BACKUP_MAGIC_V1 . base64_encode($legacyIv . $legacyTag . $legacyCipher);
+backup_assert(external_backup_decrypt($legacy) === $plain, 'legacy OPNGBK1 backups remain readable');
+
+$old = $directory . '/opng-20260101-123456-abcdef01.sql';
+$old_enc = $directory . '/opng-20260102-123456-abcdef02.enc';
+$new = $directory . '/opng-20260103-123456-abcdef03.sql';
+$foreign = $directory . '/opng-manual.sql';
+$link = $directory . '/opng-20260104-123456-abcdef04.sql';
+foreach ([$foreign, $old . '.tmp'] as $other) {
+    file_put_contents($other, 'not a completed OPNG backup');
+    touch($other, time() - 3 * 86400);
+}
+symlink($foreign, $link);
 file_put_contents($old, 'old');
 file_put_contents($old . '.sha256', 'old-checksum  opng-old.sql');
 file_put_contents($old_enc, 'old-encrypted');
@@ -132,6 +165,7 @@ touch($new, time());
 
 $removed = external_backup_prune_local(['directory' => $directory, 'retention_days' => 1]);
 backup_assert($removed === 2, 'retention removes expired encrypted and plain backups');
+backup_assert(is_file($foreign) && is_link($link) && is_file($old . '.tmp'), 'foreign, linked and temporary files survive retention');
 backup_assert(!is_file($old) && !is_file($old_enc), 'expired backups are deleted');
 backup_assert(
     !is_file($old . '.sha256') && !is_file($old_enc . '.sha256'),
@@ -142,17 +176,33 @@ backup_assert(is_file($new) && is_file($new . '.sha256'), 'backups inside the re
 $bad = $directory . '/opng-bad.sql';
 file_put_contents($bad, 'checksum payload');
 file_put_contents($bad . '.sha256', str_repeat('0', 64) . '  opng-bad.sql');
-$db = mysqli_init();
-if (!($db instanceof mysqli)) {
-    backup_fail('mysqli_init() is available');
-}
 $checksum_rejected = false;
 try {
-    external_backup_verify_file($db, $bad);
+    external_backup_verify_file($bad);
 } catch (RuntimeException $exception) {
     $checksum_rejected = str_contains($exception->getMessage(), 'checksum');
 }
 backup_assert($checksum_rejected, 'a mismatched SHA-256 sidecar is rejected before any import');
+
+foreach ([
+    ['missing.sql', $plain, false, 'checksum'],
+    ['empty.sql', '', true, 'inventory'],
+    ['legacy.sql', $plain, true, 'inventory'],
+    ['truncated.sql', "-- OPNG-SNAPSHOT-v1 {", true, 'inventory'],
+    ['fake.enc', $plain, true, 'encryption'],
+] as [$filename, $contents, $withChecksum, $reason]) {
+    $path = $directory . '/' . $filename;
+    file_put_contents($path, $contents);
+    if ($withChecksum) {
+        file_put_contents($path . '.sha256', hash('sha256', $contents) . "  {$filename}\n");
+    }
+    try {
+        external_backup_verify_file($path);
+        backup_fail("verification accepted {$filename}");
+    } catch (RuntimeException $exception) {
+        backup_assert(str_contains($exception->getMessage(), $reason), "verification rejects {$filename} before import");
+    }
+}
 
 backup_remove_tree($directory);
 echo "External backup regression passed: configuration, encryption, checksums and retention.\n";

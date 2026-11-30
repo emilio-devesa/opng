@@ -5,7 +5,7 @@ name: Container image
 # matching GitHub Release.
 #
 # Tag pushes build and publish automatically. Use the manual trigger with an
-# existing tag (for example v1.2.0) to rebuild the image or to recover a
+# existing tag (for example v1.3.0) to rebuild the image or to recover a
 # release whose container assets are missing.
 
 on:
@@ -22,9 +22,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing tag to build (for example v1.2.0)'
+        description: 'Existing tag to build (for example v1.3.0)'
         required: true
-        default: 'v1.2.0'
+        default: 'v1.3.0'
         type: string
 
 permissions:

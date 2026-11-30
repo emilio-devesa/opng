@@ -43,14 +43,15 @@ try {
     $stmt = $db->prepare(
         "SELECT e.id, e.user_id, e.language, e.text, e.topic, e.date,
                 e.parent_id, e.root_id, e.depth, e.deleted_at, e.expires_at,
-                e.visibility, e.protection_hash,
+                e.visibility, e.protection_hash, root.user_id AS root_owner_id,
                 EXISTS(
                     SELECT 1 FROM entries c
                     WHERE c.parent_id = e.id
                       AND c.deleted_at IS NULL
-                      AND (c.expires_at IS NULL OR c.expires_at > NOW())
+                      AND (c.expires_at IS NULL OR c.expires_at > UTC_TIMESTAMP())
                 ) AS has_children
          FROM entries e
+         LEFT JOIN entries root ON root.id = COALESCE(e.root_id, e.id)
          WHERE e.id = ?"
     );
     $stmt->bind_param("s", $id);
@@ -118,7 +119,8 @@ $selected_language = $language === 'Java/C/C++' ? 'C++' : $language;
 $current_user_id = $user_id;
 $owner_id = $array['user_id'] !== null ? (int) $array['user_id'] : null;
 $can_edit = paste_owner_can_manage($current_user_id, (string) $role, $owner_id);
-$can_delete = $can_edit;
+$root_owner_id = isset($array['root_owner_id']) ? (int) $array['root_owner_id'] : null;
+$can_delete = paste_owner_can_manage($current_user_id, (string) $role, $root_owner_id);
 $is_thread_root = (int) ($array['depth'] ?? 0) === 0;
 $visibility_value = entry_visibility_valid($array['visibility'] ?? null)
     ? (string) $array['visibility']
@@ -133,7 +135,7 @@ $csrf_token = csrf_token();
 $lang_attr = 'en';
 $page_title = $array['topic'];
 $base = '';
-// Messages arriving through ?msg= (for example after editing the paste in update.php)
+// Messages arriving through ?msg= (for example after creating or editing the paste).
 $flash_message = http_string_parameter($_GET, 'msg', 128) ?? '';
 
 // Real relationship: the entry is a reply or has at least one reply.
@@ -258,6 +260,7 @@ $highlight_language_class = match (strtolower($language)) {
 $highlight_enabled = $highlight_language_class !== 'language-plaintext';
 $highlight_manual = $highlight_enabled && $text_bytes > OPNG_MAX_AUTO_HIGHLIGHT_BYTES;
 $flash_key = match ($flash_message) {
+    'Paste created successfully' => 'paste_created',
     'Paste updated successfully' => 'paste_updated',
     default => '',
 };
@@ -291,7 +294,7 @@ require(__DIR__ . "/includes/layout_header.php");
                 <div><dt data-i18n="id">ID:</dt><dd><?php echo htmlspecialchars($array['id'], ENT_QUOTES, 'UTF-8'); ?></dd></div>
                 <div><dt data-i18n="visibility_label">Visibility:</dt><dd data-i18n="<?php echo htmlspecialchars($visibility_key, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars(ucfirst($visibility_value), ENT_QUOTES, 'UTF-8'); ?></dd></div>
                 <?php if ($expires_at_value !== null): ?>
-                <div><dt data-i18n="expiry_label">Expires:</dt><dd><?php echo opng_datetime_html($expires_at_value); ?></dd></div>
+                <div><dt data-i18n="expiry_label">Expires:</dt><dd><?php echo opng_datetime_html($expires_at_value, null, true); ?></dd></div>
                 <?php endif; ?>
                 <?php if ($has_protection): ?>
                 <div><dt data-i18n="protection_status_label">Protection:</dt><dd data-i18n="protection_status_enabled">Password protected</dd></div>
@@ -382,8 +385,12 @@ require(__DIR__ . "/includes/layout_header.php");
                 <?php if ($is_thread_root): ?>
                 <fieldset class="access-options">
                     <legend data-i18n="access_options">Access and lifetime</legend>
-                    <label for="edit_visibility" data-i18n="visibility_label">Visibility:</label>
-                    <select id="edit_visibility" name="visibility">
+                    <div class="field-label-row">
+                        <label for="edit_visibility" data-i18n="visibility_label">Visibility:</label>
+                        <button class="field-help-trigger" type="button" data-help-trigger aria-label="Visibility help" title="Visibility help" aria-expanded="false" aria-controls="edit-visibility-help" data-i18n-aria-label="visibility_help_label" data-i18n-title="visibility_help_label"><?php echo opng_icon('info'); ?></button>
+                        <span id="edit-visibility-help" class="field-help-tooltip" role="note" data-i18n="visibility_help">Unlisted entries are reachable only by link. Private entries are visible to their author and administrators.</span>
+                    </div>
+                    <select id="edit_visibility" name="visibility" aria-describedby="edit-visibility-help">
                         <?php foreach (entry_visibility_options() as $value => $label_key): ?>
                         <option value="<?php echo htmlspecialchars($value, ENT_QUOTES, 'UTF-8'); ?>" data-i18n="<?php echo htmlspecialchars($label_key, ENT_QUOTES, 'UTF-8'); ?>"<?php echo $value === $visibility_value ? ' selected' : ''; ?>>
                             <?php echo htmlspecialchars(ucfirst($value), ENT_QUOTES, 'UTF-8'); ?>
@@ -392,15 +399,19 @@ require(__DIR__ . "/includes/layout_header.php");
                     </select>
                     <label for="edit_expiry" data-i18n="expiry_label">Expires:</label>
                     <select id="edit_expiry" name="expiry">
+                        <option value="keep" selected data-i18n="expiry_keep">Keep current expiry</option>
                         <?php foreach (entry_expiry_options() as $value => $label_key): ?>
-                        <option value="<?php echo htmlspecialchars($value, ENT_QUOTES, 'UTF-8'); ?>" data-i18n="<?php echo htmlspecialchars($label_key, ENT_QUOTES, 'UTF-8'); ?>"<?php echo $value === entry_expiry_option_for($expires_at_value) ? ' selected' : ''; ?>>
+                        <option value="<?php echo htmlspecialchars($value, ENT_QUOTES, 'UTF-8'); ?>" data-i18n="<?php echo htmlspecialchars($label_key, ENT_QUOTES, 'UTF-8'); ?>">
                             <?php echo htmlspecialchars($value === 'never' ? 'Never' : $value, ENT_QUOTES, 'UTF-8'); ?>
                         </option>
                         <?php endforeach; ?>
                     </select>
-                    <label for="edit_protection_password" data-i18n="protection_password_replace_label">New protection password (optional):</label>
-                    <input id="edit_protection_password" type="password" name="protection_password" maxlength="72" autocomplete="new-password">
-                    <p class="form-help" data-i18n="protection_password_keep_help">Leave blank to keep the current protection. Changing it applies to every reply in the thread.</p>
+                    <div class="field-label-row">
+                        <label for="edit_protection_password" data-i18n="protection_password_replace_label">New protection password (optional):</label>
+                        <button class="field-help-trigger" type="button" data-help-trigger aria-label="Password protection help" title="Password protection help" aria-expanded="false" aria-controls="edit-protection-password-help" data-i18n-aria-label="protection_password_help_label" data-i18n-title="protection_password_help_label"><?php echo opng_icon('info'); ?></button>
+                        <span id="edit-protection-password-help" class="field-help-tooltip" role="note" data-i18n="protection_password_keep_help">Leave blank to keep the current protection. Changing it applies to every reply in the thread.</span>
+                    </div>
+                    <input id="edit_protection_password" type="password" name="protection_password" maxlength="72" autocomplete="new-password" aria-describedby="edit-protection-password-help">
                     <?php if ($has_protection): ?>
                     <label class="confirm-check">
                         <input type="checkbox" name="remove_protection" value="yes">
@@ -602,5 +613,6 @@ require(__DIR__ . "/includes/layout_header.php");
     <?php endif; ?>
     <?php endif; ?>
     <script src="assets/js/length-meter.js?v=<?php echo $asset_version; ?>" defer></script>
+    <script src="assets/js/field-help.js?v=<?php echo $asset_version; ?>" defer></script>
 
 <?php require(__DIR__ . "/includes/layout_footer.php"); ?>

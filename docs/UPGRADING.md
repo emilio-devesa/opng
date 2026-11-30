@@ -115,6 +115,17 @@ Each applied pair is written to the audit log.
 - All six migrations are idempotent and safe to re-run if a previous attempt was
   interrupted.
 
+### From 1.2.x to 1.3
+
+- No schema migrations were added in 1.3.0; a 1.2 database works unchanged.
+- Encrypted backups now use the chunked `OPNGBK2` format. Existing `OPNGBK1`
+  archives remain readable.
+- Review the access-control changes in `CHANGELOG.md`: API tokens no longer
+  receive protected paste bodies, trash actions are authorized against the
+  thread root, and protected-thread unlocks are cleared with the identity.
+- Existing session IDs remain valid; the cookie-safe alphabet applies to new
+  sessions.
+
 Configure the Phase 13 services before enabling them:
 
 - Mail: `OPNG_MAIL_TRANSPORT` (`smtp`, `sendmail` or `log`) and the matching

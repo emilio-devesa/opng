@@ -53,7 +53,10 @@ Environment:
 | PERF-17 | dashboard `COUNT(*)`/`SUM()` | global storage counters | 3.611 ms | 0.083 ms | 43.7x |
 
 The benchmark also asserts that the current author listing uses
-`idx_entries_author` without a filesort. The raw plans from that run were:
+`idx_entries_author` without a filesort. The viewer-aware listing is covered
+too: on the same synthetic dataset, a signed-in author's listing (public entries
+plus their own private entries) keeps the date index and does not fall back to a
+filesort. The raw plans from that run were:
 
 ```text
 PERF-12 previous: entries type=ALL key=NULL
@@ -102,6 +105,102 @@ To check the real rendering cost manually:
    automatically after the initial frame.
 
 This is a qualitative check of the intended UX, not a portable timing number.
+
+## Phase 4 changes and measurements (v1.3.0)
+
+Environment for the measurements: macOS 27.2.1 arm64, PHP 8.4.17 (MAMP) and
+MySQL 8.0.44 initialized in a disposable data directory on
+`127.0.0.1:3399` and dropped afterwards. The MAMP database was not used. The
+figures are single-machine measurements, with percentiles where noted; they are
+not capacity guarantees.
+
+### P01 — external backup streaming
+
+The previous encrypted format built the whole ciphertext and its base64
+payload in memory. `OPNGBK2` encrypts and decrypts the dump in 1 MiB
+authenticated frames; upload and verification run through streams. `OPNGBK1`
+files remain readable.
+
+A synthetic SQL dump with small 180-byte `INSERT` statements (a high statement
+count for the splitter) was measured at three sizes. Each operation ran in its
+own process; the PHP heap peak came from `memory_get_peak_usage(true)` and RSS
+from `/usr/bin/time -l`. The decrypted output matched the source SHA-256 at
+every size.
+
+| Dump | Encrypt heap | Encrypt RSS | Decrypt heap | Decrypt RSS | Split heap | Split RSS | Split time |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 32 MiB | 6.0 MiB | 27.2 MiB | 6.0 MiB | 27.4 MiB | 2.0 MiB | 25.1 MiB | 28.5 s |
+| 128 MiB | 6.0 MiB | 27.6 MiB | 6.0 MiB | 27.6 MiB | 2.0 MiB | 24.7 MiB | 115.0 s |
+| 512 MiB | 6.0 MiB | 27.5 MiB | 6.0 MiB | 27.8 MiB | 2.0 MiB | 25.0 MiB | 659.1 s |
+
+For comparison, the phase 10 review measured a reproduction of the previous
+one-piece encryption at **151.4 MiB** of PHP heap for a 32 MiB dump. The new
+path stays at 6.0 MiB and its RSS does not grow from 32 to 512 MiB. A second
+512 MiB run with 4 KiB statements kept the same 2.0 MiB splitter heap and
+25.0 MiB RSS, but took 493.3 s. The splitter scans the stream character by
+character, so throughput depends on the statement count: 1.12 MiB/s at 32 MiB,
+1.11 MiB/s at 128 MiB, 0.78 MiB/s at 512 MiB with 180-byte statements and
+1.04 MiB/s at 512 MiB with 4 KiB statements. That throughput limitation is
+recorded here; P01 is a memory fix, and the splitter remains bounded.
+
+### P02 — protection hashing outside locks
+
+`submit.php` hashes only for new roots, after rate limiting, CAPTCHA and the
+private-entry check, and before the transaction. `update.php` hashes before the
+transaction only when the session already matches the owner or an administrator,
+and revalidates authorization inside the lock. `src/includes/instrumentation.php`
+adds opt-in, CLI-only events (`OPNG_TEST_INSTRUMENT=1` and
+`OPNG_TEST_INSTRUMENT_FILE=...`); no password or hash is recorded. The same
+hooks measure transaction duration in `submit.php`, `update.php` (committed
+transactions only) and each `trash_purge_expired()` thread (commit and
+rollback). The hooks are inert in web SAPIs.
+
+`tests/privacy_flow_test.py` now measures:
+
+- rejected private guest and failed CAPTCHA: 0 hash calls;
+- reply with a protection password: 0 hash calls (the reply inherits it);
+- protected root: 1 hash call; unprotected root: 0;
+- protected commit **1.302–2.518 ms** and unprotected commit
+  **0.990–2.309 ms** across two runs, against a single Argon2id hash of
+  **93.489–219.408 ms** on the same machine.
+
+The transaction figures vary with machine load; the stable result is that one
+protection hash costs tens to hundreds of times more than the whole write
+transaction, and the hash is never computed on rejected or inheriting paths.
+
+The structural order remains fixed by `tests/performance_contract_test.php`.
+
+### P03 — bounded trash purge
+
+Each thread is deleted in its own transaction. A run stops after
+`OPNG_TRASH_PURGE_BATCH` threads or a time budget and reports `remaining`; the
+next scheduled run resumes the backlog. On a disposable database with 500
+trashed threads (2,500 rows) and 558 concurrent inserts through the same lock
+order:
+
+- purge: 500 transactions in 0.71 s; p95 **1.717 ms** and maximum **4.638 ms**
+  per thread transaction;
+- writers: p50 **1.342 ms**, p95 **1.844 ms**, p99 **2.787 ms**, maximum
+  **5.100 ms**;
+- interruption: a 1 s budget purged 403 threads and reported 97 remaining; the
+  next run purged the 97 and reported 0, with counters equal to the live rows.
+
+The writer maximum bounds the observed lock wait. `performance_schema` row-lock
+wait history was empty on this MySQL build, so the transaction hook is the
+direct lock-hold measurement.
+
+### P04 — admitted API use
+
+`api_token_authenticate()` no longer writes. `last_used_at` is updated only
+after scope and rate-limit admission and at most once per minute per token.
+Using the disposable API fixture:
+
+- 100 authenticated read requests: **1** `api_tokens` row update;
+- a 130-request burst (120 admitted, 10 rate-limited): still **1**
+  `api_tokens` update, and `last_used_at` was set;
+- the persistent `rate_limits` bucket still writes per request (100 inserts and
+  99 updates in the 100-request run). That is the limiter's own storage and is
+  outside P04.
 
 ## Non-benchmark findings
 

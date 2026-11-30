@@ -19,7 +19,7 @@ no bug bounty.
 
 ## Supported versions
 
-Security fixes target the latest `1.2.x` release. Older 0.x/0.9/1.0/1.1
+Security fixes target the latest `1.3.x` release. Older 0.x/0.9/1.0/1.1/1.2
 deployments should upgrade using [UPGRADING.md](UPGRADING.md).
 
 ## Deployment checklist
@@ -60,6 +60,10 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
   login breaks. Set `OPNG_PUBLIC_URL` so the doctor verifies the canonical URL.
 - Session cookies use `__Host-` names, `HttpOnly`, `SameSite=Lax` and `Secure`
   under HTTPS. Do not relax these values.
+- On PHP < 8.4 the application generates 48-character session IDs from PHP's
+  5-bit alphabet (240 bits of entropy). Keep the ID cookie-safe: the 6-bit
+  alphabet includes a comma, which PHP percent-encodes in `Set-Cookie` and
+  external cookie jars keep encoded.
 - HSTS is sent only on HTTPS responses. Enable it after verifying every
   subdomain is HTTPS-only.
 - If a reverse proxy is used, set `OPNG_TRUSTED_PROXIES` to its exact IPs/CIDRs.
@@ -116,21 +120,33 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
   MFA is active without a valid key. Destructive actions require the password and
   a TOTP/recovery code when MFA is enabled.
 - Visibility is enforced server-side: `private` entries are readable only by the
-  author and administrators, `unlisted` entries are reachable by link but never
-  listed, and expired entries disappear from listings and direct views. Replies
+  author and administrators, `unlisted` entries are reachable by link but stay
+  out of the home listing for regular visitors, and expired entries disappear
+  from listings and direct views. Signed-in authors see their own private
+  entries in the listing and administrators see every visibility there. Replies
   inherit the parent's visibility, absolute expiry and protection hash; editing a
   thread root propagates those fields to the whole thread. Protection passwords
   use Argon2id when available and are never stored in clear.
-- Deleting a paste moves the whole thread to the trash. Authors see their own
+- Only the root owner or an administrator may move a thread to the trash,
+  including when the selected entry is a reply. Authors see their own
   trashed threads; administrators can restore or purge any trashed thread. Purge
   refuses live rows, keeps the `storage_counters → users → entries` lock order
-  and releases counters only after the rows are physically deleted. Set
+  and releases counters only after the rows are physically deleted. The
+  scheduled purge removes one thread per transaction, stops after a thread or
+  time budget and resumes with the remaining backlog on the next run, so a
+  large backlog does not hold the global lock for the whole purge. Set
   `OPNG_TRASH_RETENTION_DAYS` and schedule `tools/trash_purge.php`.
 - API tokens are shown once and stored as SHA-256 hashes. The v1 API requires
-  the `read` scope, returns only public live entries, applies a per-token rate
-  limit and never accepts methods other than `GET`. Revocation is immediate and
-  keeps the row for audit. Create, list and revoke tokens from the account
-  security page; administrators can review and revoke every token.
+  the `read` scope, lists only public live entries, withholds password-protected
+  bodies even from valid read tokens, applies a per-token rate
+  limit and never accepts methods other than `GET`. `last_used_at` means the
+  last admitted request, not every attempt, and is refreshed at most once per
+  minute per token so rate-limited requests cannot amplify writes. Revocation is
+  immediate and keeps the row for audit. Create, list and revoke tokens from the
+  account security page; administrators can review and revoke every token.
+- Protected-thread unlocks are tied to the authenticated identity. Signing in as
+  a different account and revoking the current identity both clear the unlock
+  list, so an anonymous session cannot inherit a previous user's unlocks.
 
 ### Backups
 
@@ -148,8 +164,9 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
   with AES-256-GCM under `OPNG_BACKUP_KEY`; S3 objects are uploaded as-is, so use
   a private bucket and bucket-side encryption. Every backup has a SHA-256
   checksum and retention is controlled by `OPNG_BACKUP_RETENTION_DAYS`. Restore
-  verification creates and drops a disposable schema, so grant `CREATE`/`DROP`
-  only to the account that runs verification.
+  verification compares restored table names and row counts against the dump's
+  snapshot inventory on a separate disposable instance. Grant verification
+  privileges there, never on the production server (see `BACKUP-RESTORE.md`).
 
 ## Container hardening
 
@@ -164,18 +181,17 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
   minimal capability set is sufficient on engines that support it.
 - Never bake secrets into the image. Use `--env-file` with mode `0600` or the
   host secret store.
-- `OPNG_AUTO_MIGRATE=1` warns at startup when `OPNG_INSTALL_DB_USER` or
-  `OPNG_INSTALL_DB_PASS` is missing. In production, provide a dedicated
-  migration account so the runtime account can keep DML-only privileges; the
-  warning is intentional and the container still starts for single-account
-  development deployments.
+- With `OPNG_AUTO_MIGRATE=1`, the host starts a disposable installer before
+  creating the web container. No root or installer settings are passed to the
+  web container. Its entrypoint requires a direct, schema-scoped DML grant.
+  See [Apple Container provisioning](APPLE-CONTAINER.md) for existing volumes.
 
 ## Known limitations
 
 - There is no multi-tenant isolation: all administrators are trusted.
 - There is no built-in WAF, IDS or malware scanning.
 - MFA is available to administrators only. Registered users rely on password
-  authentication and rate limiting; WebAuthn is not implemented in v1.2.
+  authentication and rate limiting; WebAuthn is not implemented in v1.3.
 - The CAPTCHA is a local image challenge with an explicit, rate-limited
   arithmetic/audio alternative, not a hosted anti-bot service. The text
   alternative is inherently automatable; the controls that matter are the
@@ -191,3 +207,38 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
 - Destructive administrative actions distinguish an unreachable service from a
   wrong password: an unavailable rate-limit or users table returns the generic
   `error_service_unavailable` (503) instead of `error_reauth` (403).
+
+## MFA enrollment and pending sessions
+
+Each administrator MFA challenge is bound to the account version that passed
+password verification. A password or role change invalidates the pending
+login. Reloading the enrollment form keeps its setup key; cancelling or
+starting a new login generates a different key on the next enrollment.
+If two sessions confirm enrollment concurrently, only the first successful
+confirmation installs the factor and receives its recovery codes.
+
+## Paste expiry and trash
+
+`entries.expires_at` is a UTC instant stored as a `DATETIME`, including values
+in existing or imported databases. No historical values are rewritten. When
+importing known local-time deadlines, convert them to UTC before import.
+The entry is unavailable from the expiry second onwards. Editing keeps its
+current expiry unless a new preset or “Never” is explicitly selected.
+
+Restoration and purge take the same global storage-counter lock before
+resolving their target rows. Restoring leaves quotas charged; only a purge
+releases bytes and entries. A purge run takes the lock once per thread, not for
+the whole backlog.
+
+The supplied access log formats omit the query string and Referer. The reset
+page sends `Referrer-Policy: no-referrer`, including on its redirect. Nginx
+omits the error log for this exact route because upstream errors can include
+the raw request line. A backend outage here gets a direct 503 instead of
+redispatch to another PHP route. Look up its `X-OPNG-Trace` response header in
+the access log. On Apache, enable `mod_unique_id` for the equivalent trace.
+PHP-FPM records script, status and application request ID, without query or
+headers from the client.
+
+Apply the same policy at any additional proxy, APM or hosting log collector.
+For an executable check of the supplied profiles, see
+[the deployment HTTP test](DEPLOYMENT-HTTP-TEST.md).

@@ -41,12 +41,8 @@ visibility_assert(
     entry_expiry_from_option('1h', 1000) === gmdate('Y-m-d H:i:s', 4600),
     'preset expiry options become absolute datetimes'
 );
-visibility_assert(
-    entry_expiry_option_for(gmdate('Y-m-d H:i:s', time() + 3600)) === '1h',
-    'stored expiries map back to their preset'
-);
-visibility_assert(entry_expiry_option_for('') === 'never', 'missing expiries map to never');
-visibility_assert(entry_expiry_option_for('not-a-date') === 'never', 'invalid expiries map to never');
+visibility_assert(entry_access_input([], true)['expiry'] === 'keep', 'omitting expiry on edit preserves it');
+visibility_assert(entry_access_input(['expiry' => 'keep']) === 'error_expiry_invalid', 'keep is only valid on edit');
 
 visibility_assert(entry_is_deleted(['deleted_at' => '2024-01-01 00:00:00']), 'deleted rows are detected');
 visibility_assert(!entry_is_deleted(['deleted_at' => null]), 'live rows are not deleted');
@@ -58,7 +54,7 @@ $filter = entry_public_filter_sql('entries');
 visibility_assert(
     str_contains($filter, 'entries.deleted_at IS NULL')
         && str_contains($filter, "entries.visibility = 'public'")
-        && str_contains($filter, 'entries.expires_at > NOW()'),
+        && str_contains($filter, 'entries.expires_at > UTC_TIMESTAMP()'),
     'the public listing excludes deleted, expired and non-public rows'
 );
 $bad_alias_rejected = false;
@@ -68,6 +64,40 @@ try {
     $bad_alias_rejected = true;
 }
 visibility_assert($bad_alias_rejected, 'the listing alias is validated');
+
+$guest_listing = entry_listing_filter_sql('entries', null, 'guest');
+visibility_assert(
+    $guest_listing['params'] === []
+        && str_contains($guest_listing['sql'], "entries.visibility = 'public'")
+        && !str_contains($guest_listing['sql'], 'entries.user_id = ?'),
+    'guests only list public entries'
+);
+$user_listing = entry_listing_filter_sql('entries', 7, 'user');
+visibility_assert(
+    $user_listing['params'] === [7]
+        && str_contains($user_listing['sql'], "entries.visibility = 'public'")
+        && str_contains($user_listing['sql'], "entries.visibility = 'private' AND entries.user_id = ?"),
+    'signed-in users list public entries and their own private entries'
+);
+$admin_listing = entry_listing_filter_sql('entries', 9, 'admin');
+visibility_assert(
+    $admin_listing['params'] === []
+        && !str_contains($admin_listing['sql'], 'entries.visibility ='),
+    'administrators list every visibility'
+);
+$anonymous_admin = entry_listing_filter_sql('entries', null, 'admin');
+visibility_assert(
+    $anonymous_admin['params'] === []
+        && str_contains($anonymous_admin['sql'], "entries.visibility = 'public'"),
+    'an administrator role without an authenticated identity stays public'
+);
+$bad_listing_alias_rejected = false;
+try {
+    entry_listing_filter_sql('entries; DROP TABLE users', 1, 'user');
+} catch (InvalidArgumentException) {
+    $bad_listing_alias_rejected = true;
+}
+visibility_assert($bad_listing_alias_rejected, 'the viewer listing alias is validated');
 
 $public = ['id' => 'a', 'user_id' => 1, 'visibility' => 'public'];
 $unlisted = ['id' => 'b', 'user_id' => 1, 'visibility' => 'unlisted'];
@@ -123,6 +153,18 @@ visibility_assert(
 );
 
 $hash = entry_protection_hash('correct horse');
+visibility_assert(entry_access_input([])['visibility'] === 'public', 'omitted visibility keeps the classic default');
+foreach ([
+    ['visibility' => null], ['visibility' => []], ['visibility' => str_repeat('x', 17)],
+    ['expiry' => []], ['expiry' => 'invalid'], ['protection_password' => []],
+    ['protection_password' => str_repeat('é', 37)], ['remove_protection' => ['yes']],
+] as $bad) {
+    visibility_assert(is_string(entry_access_input($bad)), 'malformed privacy fields return an error');
+}
+visibility_assert(
+    entry_access_input(['protection_password' => str_repeat('é', 36)])['password'] === str_repeat('é', 36),
+    'a valid 72-byte password is preserved verbatim'
+);
 visibility_assert(entry_protection_verify('correct horse', $hash), 'protection hashes verify the password');
 visibility_assert(!entry_protection_verify('wrong horse', $hash), 'protection hashes reject wrong passwords');
 if (defined('PASSWORD_ARGON2ID')) {
@@ -161,8 +203,9 @@ $index_source = (string) file_get_contents(__DIR__ . '/../src/index.php');
 $cursor_source = (string) file_get_contents(__DIR__ . '/../src/includes/pagination_cursor.php');
 visibility_assert(
     str_contains($index_source, 'build_listing_query(')
-        && str_contains($cursor_source, 'entry_public_filter_sql('),
-    'the home listing uses the shared public filter through the cursor query'
+        && str_contains($index_source, 'refresh_account_role($db)')
+        && str_contains($cursor_source, 'entry_listing_filter_sql('),
+    'the home listing applies the viewer-aware filter through the cursor query'
 );
 
 echo "Visibility regression passed: access rules, inheritance, protection and route contracts.\n";
