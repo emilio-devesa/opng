@@ -87,7 +87,7 @@ restore_env="$stage/credentials"
 } > "$restore_env"
 set -- --network "${OPNG_NETWORK:-opng-net}" --read-only --tmpfs /tmp \
     --mount "type=bind,source=$stage/input,target=/input,readonly" \
-    --env-file "$restore_env" --entrypoint php "${OPNG_IMAGE:-opng-app:1.2.0}" tools/restore.php --file=/input/dump.sql
+    --env-file "$restore_env" --entrypoint php "${OPNG_IMAGE:-opng-app:1.3.0}" tools/restore.php --file=/input/dump.sql
 if [ -f "$stage/input/checksum" ]; then
     set -- "$@" --checksum=/input/checksum
 fi

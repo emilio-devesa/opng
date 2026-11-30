@@ -19,7 +19,7 @@ no bug bounty.
 
 ## Supported versions
 
-Security fixes target the latest `1.2.x` release. Older 0.x/0.9/1.0/1.1
+Security fixes target the latest `1.3.x` release. Older 0.x/0.9/1.0/1.1/1.2
 deployments should upgrade using [UPGRADING.md](UPGRADING.md).
 
 ## Deployment checklist
@@ -191,7 +191,7 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
 - There is no multi-tenant isolation: all administrators are trusted.
 - There is no built-in WAF, IDS or malware scanning.
 - MFA is available to administrators only. Registered users rely on password
-  authentication and rate limiting; WebAuthn is not implemented in v1.2.
+  authentication and rate limiting; WebAuthn is not implemented in v1.3.
 - The CAPTCHA is a local image challenge with an explicit, rate-limited
   arithmetic/audio alternative, not a hosted anti-bot service. The text
   alternative is inherently automatable; the controls that matter are the
