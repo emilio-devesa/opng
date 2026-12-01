@@ -163,7 +163,9 @@ expect_release(
     && str_contains($release_workflow, 'softprops/action-gh-release')
     && str_contains($release_workflow, 'mysql:8.0')
     && str_contains($release_workflow, 'tools/create_admin.php')
-    && str_contains($release_workflow, 'healthz.php'),
+    && str_contains($release_workflow, 'healthz.php')
+    && str_contains($release_workflow, "find /tmp/opng-smoke -mindepth 1 -maxdepth 1 -type d -name 'opng-*'")
+    && str_contains($release_workflow, 'test -n "$package"'),
     'the release workflow tests, smoke-tests and publishes checksummed artifacts',
     $failures
 );

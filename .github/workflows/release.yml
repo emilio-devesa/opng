@@ -70,7 +70,8 @@ jobs:
           rm -rf /tmp/opng-smoke
           mkdir -p /tmp/opng-smoke
           unzip -q dist/opng-*-classic.zip -d /tmp/opng-smoke
-          package="$(find /tmp/opng-smoke -maxdepth 1 -type d -name 'opng-*' | head -n 1)"
+          package="$(find /tmp/opng-smoke -mindepth 1 -maxdepth 1 -type d -name 'opng-*' | head -n 1)"
+          test -n "$package"
           cd "$package"
           cp src/config.example.php src/config.php
           php tools/install.php
