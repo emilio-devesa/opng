@@ -35,6 +35,14 @@ jobs:
       - name: PHP syntax check
         run: find src tools -name '*.php' -print0 | xargs -0 -n1 php -l
 
+      - name: Database timeout and lock-order contracts
+        run: |
+          php tests/database_timeout_test.php
+          php tests/lock_order_test.php
+
+      - name: Distribution inventory regression
+        run: bash tests/distribution_inventory_test.sh
+
       - name: Password reset security regression test
         run: php tests/password_reset_security_test.php
 

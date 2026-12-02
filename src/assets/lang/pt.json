@@ -133,7 +133,7 @@
     "admin_view_instructions": "Ver instruções",
     "admin_entry_delete_help": "Elimine um paste pelo ID. Vai precisar da sua palavra-passe atual.",
     "admin_seed_password_warning": "Todas as contas geradas usam a senha de desenvolvimento conhecida Password123!. Nunca use contas de exemplo ou esta senha em produção e remova as contas de teste após utilizá-las.",
-    "admin_backup_warning": "A cópia contém hashes de senhas e tokens de redefinição. Guarde-a com segurança. A importação substitui as tabelas do banco selecionado.",
+    "admin_backup_warning": "A cópia contém hashes de senhas. Os tokens de redefinição são exportados como NULL e devem ser reemitidos. Guarde-a com segurança. A importação substitui as tabelas do banco selecionado.",
     "admin_user_confirm_action": "Confirme esta ação de gestão de usuários. Excluir uma conta e possivelmente seus pastes é irreversível.",
     "admin_delete_database_warning": "Esta operação é manual e irreversível.",
     "admin_delete_database_reason": "A aplicação web não tem permissão para excluir o próprio banco de dados. Use a ferramenta de administração do MAMP; não conceda privilégios DROP à conta de execução.",

@@ -333,10 +333,12 @@ try {
     );
 
     // Admin search and listing order by creation date; role filters are part of
-    // the dashboard feature set. Both indexes are created idempotently.
+    // the dashboard feature set; password-reset lookups filter by reset_token.
+    // All indexes are created idempotently.
     foreach ([
         'idx_users_created' => 'CREATE INDEX `idx_users_created` ON users (`created_at`, `id`)',
         'idx_users_role' => 'CREATE INDEX `idx_users_role` ON users (`role`, `created_at`)',
+        'idx_users_reset_token' => 'CREATE INDEX `idx_users_reset_token` ON users (`reset_token`)',
     ] as $index_name => $create_sql) {
         if (!install_index_exists($conn, 'users', $index_name)) {
             $conn->query($create_sql);

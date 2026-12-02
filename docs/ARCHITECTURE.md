@@ -137,8 +137,9 @@ rely on `idx_audit_created (created_at, id)`.
 - `0007_admin_mfa` adds the encrypted TOTP secret, enrollment timestamp and
   recovery-code table; `0008_entry_retention` adds visibility, expiry,
   protection and soft-delete columns plus their indexes; `0009_api_tokens` adds
-  the hashed personal-token table. All three check `information_schema` first and
-  are safe to replay.
+  the hashed personal-token table; `0010_users_reset_token_index` indexes the
+  password-reset lookup. All of them check `information_schema` first and are
+  safe to replay.
 - `DELIMITER` is a native-client command, not SQL. Do not put stored routines
   with embedded semicolons in a migration file; apply those with `mysql` or
   `mariadb` and document the manual step.

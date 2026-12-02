@@ -133,7 +133,7 @@
     "admin_view_instructions": "View instructions",
     "admin_entry_delete_help": "Delete a paste by ID. You will need your current password.",
     "admin_seed_password_warning": "All generated accounts use the known development password Password123!. Never use sample accounts or this password in production; remove the sample accounts after testing.",
-    "admin_backup_warning": "The backup contains password hashes and password-reset tokens. Store it securely. Importing it replaces tables in the selected database.",
+    "admin_backup_warning": "The backup contains password hashes. Password-reset tokens are exported as NULL and must be reissued. Store it securely. Importing it replaces tables in the selected database.",
     "admin_user_confirm_action": "Confirm this user-management action. Deleting a user and possibly their pastes is irreversible.",
     "admin_delete_database_warning": "This operation is manual and irreversible.",
     "admin_delete_database_reason": "The web application deliberately has no permission to drop its database. Use MAMP's database administration tool instead; do not grant DROP privileges to the runtime account.",

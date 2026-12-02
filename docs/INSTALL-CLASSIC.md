@@ -100,7 +100,8 @@ php tools/install.php
 
 The target database must already exist; the installer deliberately does not
 create or drop databases. It prints the applied migration versions and ends
-with `schema version 0006_entry_author_label`. If the host runs MySQL 8.4 or newer
+with the latest recorded migration version (currently
+`0010_users_reset_token_index`). If the host runs MySQL 8.4 or newer
 and the legacy table names differ only by case, resolve them before running
 the installer; it aborts rather than deleting ambiguous data.
 

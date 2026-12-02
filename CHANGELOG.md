@@ -1,6 +1,14 @@
 # Open Pastebin NG - Changelog
 ============================
 
+## Version 1.4.0 (unreleased)
+
+### Maintenance and hardening
+- Added migration `0010_users_reset_token_index` and `idx_users_reset_token` so password-reset lookups no longer scan the `users` table. The canonical schema and the installer create the index idempotently.
+- CI now runs `tests/database_timeout_test.php`, `tests/lock_order_test.php` and `tests/distribution_inventory_test.sh`.
+- The admin backup warning now states that password-reset tokens are exported as NULL and must be reissued, matching the dump behavior.
+- Documentation standardizes `tools/install.php` as the installer entry point and documents the version-specific PHP-FPM socket in the Nginx example.
+
 ## Version 1.3.0 (2026-11-30)
 
 ### Security and access control

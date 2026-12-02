@@ -112,8 +112,8 @@ Each applied pair is written to the audit log.
   `protection_hash` and `deleted_at` with their indexes. Existing rows remain
   public and never expire.
 - `0009_api_tokens` adds the `api_tokens` table for hashed personal tokens.
-- All six migrations are idempotent and safe to re-run if a previous attempt was
-  interrupted.
+- All migrations in this list are idempotent and safe to re-run if a previous
+  attempt was interrupted.
 
 ### From 1.2.x to 1.3
 
@@ -150,6 +150,12 @@ Configure the Phase 13 services before enabling them:
 - External backups: `OPNG_BACKUP_TARGET`, `OPNG_BACKUP_DIR` or
   `OPNG_BACKUP_S3_*`, `OPNG_BACKUP_RETENTION_DAYS` and optionally
   `OPNG_BACKUP_KEY` for local AES-256-GCM encryption.
+
+### From 1.3.x to 1.4
+
+- `0010_users_reset_token_index` adds `idx_users_reset_token` so password-reset
+  lookups no longer scan the `users` table. The migration checks
+  `information_schema` first and is safe to re-run.
 
 After any manual import, bulk insert or restore that bypassed the application,
 rebuild and verify the counters:

@@ -133,7 +133,7 @@
     "admin_view_instructions": "Voir les instructions",
     "admin_entry_delete_help": "Supprimez un paste par son identifiant. Vous aurez besoin de votre mot de passe actuel.",
     "admin_seed_password_warning": "Tous les comptes créés utilisent le mot de passe de développement connu Password123!. N’utilisez jamais ces comptes ni ce mot de passe en production et supprimez les comptes de test après utilisation.",
-    "admin_backup_warning": "La sauvegarde contient des hachages de mots de passe et des jetons de réinitialisation. Conservez-la en lieu sûr. Son import remplace les tables de la base sélectionnée.",
+    "admin_backup_warning": "La sauvegarde contient des hachages de mots de passe. Les jetons de réinitialisation sont exportés comme NULL et doivent être réémis. Conservez-la en lieu sûr. Son import remplace les tables de la base sélectionnée.",
     "admin_user_confirm_action": "Confirmez cette action de gestion des utilisateurs. La suppression d'un compte et éventuellement de ses pastes est irréversible.",
     "admin_delete_database_warning": "Cette opération est manuelle et irréversible.",
     "admin_delete_database_reason": "L'application Web n'a volontairement pas le droit de supprimer sa base de données. Utilisez l'outil d'administration de base de données de MAMP ; n'accordez pas le privilège DROP au compte d'exécution.",
