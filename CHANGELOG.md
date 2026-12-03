@@ -4,6 +4,9 @@
 ## Version 1.4.0 (unreleased)
 
 ### Maintenance and hardening
+- Password-reset links are now built only from `OPNG_PUBLIC_URL`; the request Host must match it or an exact `OPNG_TRUSTED_HOSTS` entry, closing Host-header injection. Recovery mail is disabled when the URL is missing.
+- `tools/doctor.php --strict` now fails when `OPNG_HASH_KEY` is missing, so production checks require keyed audit and rate-limit identifiers.
+- Web requests force `display_errors=0` at runtime and the Apache mod_php profiles disable it; CLI tools keep their configured value.
 - Added migration `0010_users_reset_token_index` and `idx_users_reset_token` so password-reset lookups no longer scan the `users` table. The canonical schema and the installer create the index idempotently.
 - CI now runs `tests/database_timeout_test.php`, `tests/lock_order_test.php` and `tests/distribution_inventory_test.sh`.
 - The admin backup warning now states that password-reset tokens are exported as NULL and must be reissued, matching the dump behavior.

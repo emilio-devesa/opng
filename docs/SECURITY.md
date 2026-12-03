@@ -98,7 +98,8 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
   backup downloads with hashed IPs and hashed email targets. Set
   `OPNG_HASH_KEY` (32+ raw bytes or base64) so those identifiers use
   HMAC-SHA-256 instead of an unkeyed SHA-256 that is reversible for IP addresses
-  and emails; the doctor warns while the key is missing. Review the audit log
+  and emails; the doctor warns while the key is missing and `--strict` treats
+  the missing key as a failure. Review the audit log
   during incident response; prune it with `tools/audit_prune.php`
   (`OPNG_AUDIT_RETENTION_DAYS`, default 90). Request-time pruning is limited to
   one 1,000-row batch and runs after the business transaction commits. The
@@ -109,9 +110,12 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
   account recovery. SMTP uses STARTTLS/implicit TLS and optional AUTH; verify
   certificates in production (`OPNG_MAIL_SMTP_VERIFY_PEER=1`). The `log`
   transport writes message bodies to the application log and is for development
-  only. Set `OPNG_PUBLIC_URL` behind a reverse proxy so reset links are absolute.
+  only. Set `OPNG_PUBLIC_URL` to the canonical URL; it is required for recovery
+  mail and is the only source for reset links, which are never built from the
+  request Host. The request Host must match `OPNG_PUBLIC_URL` or an exact
+  `OPNG_TRUSTED_HOSTS` entry, otherwise the flow stays hidden.
   `tools/doctor.php --strict` rejects an invalid transport, sender or SMTP
-  configuration.
+  configuration, and a missing public URL while recovery is enabled.
 - Administrator MFA uses TOTP (RFC 6238) and one-time recovery codes. The TOTP
   secret is encrypted at rest with AES-256-GCM under `OPNG_MFA_KEY` (base64,
   exactly 32 bytes); recovery codes are stored as SHA-256 hashes. Keep the key

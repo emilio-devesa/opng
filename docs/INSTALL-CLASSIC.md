@@ -81,10 +81,12 @@ $mysql_dbname   = 'opng';
 
 Use a non-empty password. Never reuse the development/MAMP example values.
 Optional settings are documented at the top of `src/config.example.php`:
-`OPNG_FORCE_HTTPS`, `OPNG_PUBLIC_URL`, `OPNG_TRUSTED_PROXIES`,
-`OPNG_STORAGE_QUOTA_BYTES`, `OPNG_DB_CONNECT_TIMEOUT`,
+`OPNG_FORCE_HTTPS`, `OPNG_PUBLIC_URL`, `OPNG_TRUSTED_HOSTS`,
+`OPNG_TRUSTED_PROXIES`, `OPNG_STORAGE_QUOTA_BYTES`, `OPNG_DB_CONNECT_TIMEOUT`,
 `OPNG_DB_READ_TIMEOUT`, `OPNG_BACKUP_MAX_SECONDS` and
-`OPNG_BACKUP_MAX_BYTES`.
+`OPNG_BACKUP_MAX_BYTES`. `OPNG_PUBLIC_URL` is required for password-reset
+delivery and must match the request Host (or an exact `OPNG_TRUSTED_HOSTS`
+entry).
 
 ## 4. Install the schema (CLI, recommended)
 
@@ -142,8 +144,9 @@ OPNG_PUBLIC_URL=https://paste.example.com php tools/doctor.php
 
 It checks the configuration file, the runtime password, database connection,
 schema version, `display_errors`, development reset mode, leftover migration
-credentials and HTTPS. Fix every `FAIL` and review the `WARN` entries before
-opening the site.
+credentials, HTTPS, the public URL and recovery mail. Fix every `FAIL` and
+review the `WARN` entries before opening the site. With `--strict`, a missing
+`OPNG_HASH_KEY` is also a failure.
 
 ## 7. Web server and PHP
 

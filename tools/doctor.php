@@ -7,8 +7,10 @@
  *
  * - CLI only.
  * - Checks config.php, credentials, connection, schema version,
- *   display_errors, OPNG_DEV_RESET, installer credentials and HTTPS.
+ *   display_errors, OPNG_DEV_RESET, installer credentials, HTTPS, the public
+ *   URL and recovery mail.
  * - Exits with code 1 on failures (or warnings with --strict). It changes nothing.
+ * - With --strict, a missing OPNG_HASH_KEY is a failure rather than a warning.
  * - `--json` produces output suitable for a container entrypoint.
  */
 
@@ -111,6 +113,7 @@ $context = [
     'install_creds' => $install_creds,
     'https' => opng_doctor_https_state(getenv('OPNG_PUBLIC_URL') ?: null),
     'mfa_active_admins' => $mfa_active_admins,
+    'strict' => $options['strict'],
 ];
 
 $results = opng_doctor_checks($context);

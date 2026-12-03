@@ -81,7 +81,9 @@ Options -Indexes
 # ------------------------------------------------------------------
 <IfModule mod_php7.c>
     php_flag session.upload_progress.enabled 0
+    php_flag display_errors off
 </IfModule>
 <IfModule mod_php.c>
     php_flag session.upload_progress.enabled 0
+    php_flag display_errors off
 </IfModule>

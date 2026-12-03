@@ -16,6 +16,23 @@ declare(strict_types=1);
 //     require_once __DIR__ . '/bootstrap.php';      // src/*.php
 //     require_once __DIR__ . '/../bootstrap.php';   // src/admin, src/auth
 
+/**
+ * Hide PHP diagnostics from web visitors (SEC-31). The deployment profile
+ * should also disable display_errors; this runtime guard covers hosts that do
+ * not load deploy/php/opng.ini. CLI tools keep their configured value.
+ */
+function opng_harden_error_display(string $sapi = PHP_SAPI): void
+{
+    if ($sapi === 'cli') {
+        return;
+    }
+
+    ini_set('display_errors', '0');
+    ini_set('log_errors', '1');
+}
+
+opng_harden_error_display();
+
 if (!defined('OPNG_CLASSES_DIR')) {
     define('OPNG_CLASSES_DIR', __DIR__ . '/classes');
 }

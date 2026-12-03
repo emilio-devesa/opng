@@ -95,28 +95,36 @@ if (!$reset_available) {
                                 error_log("OPNG request_reset.php: " . $update->error);
                                 $message = "The password reset service is temporarily unavailable.";
                             } elseif ($update->affected_rows === 1) {
-                                $link = password_reset_link($token);
                                 if ($simulation_enabled) {
                                     // Local development keeps the link on the
                                     // page; nothing is sent to a real mailbox.
                                     $reset_link = "reset_password.php?token=" . urlencode($token);
                                 } else {
-                                    $mail = opng_mail_password_reset_message(
-                                        $link,
-                                        opng_current_locale()
-                                    );
-                                    $delivered = opng_mail_send(
-                                        (string) ($user['email'] ?? $email),
-                                        $mail['subject'],
-                                        $mail['text'],
-                                        $mail['html']
-                                    );
-                                    audit_log_record(
-                                        $db,
-                                        null,
-                                        $delivered ? 'auth.reset_delivered' : 'auth.reset_delivery_failed',
-                                        audit_log_email_target((string) ($user['email'] ?? $email))
-                                    );
+                                    $link = password_reset_link($token);
+                                    if ($link === null) {
+                                        // password_reset_available() already
+                                        // requires OPNG_PUBLIC_URL; keep the
+                                        // fail-closed guard if it changes.
+                                        error_log('OPNG request_reset.php: OPNG_PUBLIC_URL is missing or invalid');
+                                        $message = "The password reset service is temporarily unavailable.";
+                                    } else {
+                                        $mail = opng_mail_password_reset_message(
+                                            $link,
+                                            opng_current_locale()
+                                        );
+                                        $delivered = opng_mail_send(
+                                            (string) ($user['email'] ?? $email),
+                                            $mail['subject'],
+                                            $mail['text'],
+                                            $mail['html']
+                                        );
+                                        audit_log_record(
+                                            $db,
+                                            null,
+                                            $delivered ? 'auth.reset_delivered' : 'auth.reset_delivery_failed',
+                                            audit_log_email_target((string) ($user['email'] ?? $email))
+                                        );
+                                    }
                                 }
                             }
                             $update->close();

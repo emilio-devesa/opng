@@ -156,11 +156,13 @@ large admin backup.
 ## Phase 13 components
 
 - **Mail and recovery** (`includes/mailer.php`, `mail_templates.php`,
-  `password_reset.php`): a native SMTP client with STARTTLS/implicit TLS and
-  AUTH, PHP `mail()` for local sendmail, and a development log transport. The
-  doctor validates the selected transport before the login page advertises
-  recovery. Reset tokens are hashed and short-lived; the local simulation is
-  loopback-only.
+  `password_reset.php`, `public_url.php`): a native SMTP client with
+  STARTTLS/implicit TLS and AUTH, PHP `mail()` for local sendmail, and a
+  development log transport. The doctor validates the selected transport before
+  the login page advertises recovery. Reset links are built only from
+  `OPNG_PUBLIC_URL`; the request Host must match it or an exact
+  `OPNG_TRUSTED_HOSTS` entry. Reset tokens are hashed and short-lived; the local
+  simulation is loopback-only.
 - **MFA** (`includes/mfa.php`, `auth/mfa.php`, `auth/mfa_enroll.php`): RFC 6238
   TOTP, AES-256-GCM secret storage under `OPNG_MFA_KEY`, hashed one-time
   recovery codes, mandatory enrollment for the lowest-id administrator and an

@@ -156,6 +156,16 @@ Configure the Phase 13 services before enabling them:
 - `0010_users_reset_token_index` adds `idx_users_reset_token` so password-reset
   lookups no longer scan the `users` table. The migration checks
   `information_schema` first and is safe to re-run.
+- Password-reset links now require `OPNG_PUBLIC_URL`. The value is the only
+  source for the link, and the request Host must match it (or an exact
+  `OPNG_TRUSTED_HOSTS` entry). Installations that deliver recovery mail must set
+  `OPNG_PUBLIC_URL`; without it the reset flow is hidden and `tools/doctor.php`
+  reports a failure.
+- `tools/doctor.php --strict` now treats a missing `OPNG_HASH_KEY` as a
+  failure. Set 32+ raw bytes or a base64 value (`openssl rand -base64 32`) to
+  keep audit and rate-limit identifiers keyed with HMAC-SHA-256.
+- Web requests force `display_errors=0` at runtime even when the host does not
+  load `deploy/php/opng.ini`. CLI tools keep their configured value.
 
 After any manual import, bulk insert or restore that bypassed the application,
 rebuild and verify the counters:

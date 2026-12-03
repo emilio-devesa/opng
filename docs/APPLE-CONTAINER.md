@@ -41,13 +41,16 @@ Edit `deploy/apple-container/opng.env`:
 - Leave `OPNG_FORCE_HTTPS` empty while testing on `http://127.0.0.1:8080`.
   Set it to `1` only when a TLS proxy terminates HTTPS in front of the app;
   otherwise the session cookie is marked `Secure` and login fails.
-- Set `OPNG_PUBLIC_URL` to the URL users actually open.
+- Set `OPNG_PUBLIC_URL` to the URL users actually open. It is required for
+  password-reset delivery: links are built only from this value, and the request
+  Host must match it (or an exact `OPNG_TRUSTED_HOSTS` entry).
 - Set a unique `OPNG_INSTALL_DB_PASS` for `OPNG_INSTALL_DB_USER`.
   `OPNG_AUTO_MIGRATE=1` runs the installer in a disposable container when
   creating the app, including replacement for upgrade. Restarting the same
   container never migrates. Set `0` for an externally managed schema.
 - Set `OPNG_HASH_KEY` (`openssl rand -base64 32`) so audit and rate-limit
-  identifiers use HMAC-SHA-256. The doctor warns while it is missing.
+  identifiers use HMAC-SHA-256. The doctor warns while it is missing and
+  `--strict` fails.
 
 The file contains secrets. It is excluded from the image context
 (`.containerignore`/`.dockerignore`) and must never be committed. Remove
@@ -129,7 +132,8 @@ healthcheck does not need it.
 On plain `http://127.0.0.1:8080`, `php tools/doctor.php` intentionally reports
 the HTTPS check as a failure because TLS is not terminated yet. Re-run it with
 the real HTTPS `OPNG_PUBLIC_URL` once the reverse proxy is in place; the other
-checks (database, schema, password, error display) must still pass.
+checks (database, schema, password, error display, public URL and recovery
+mail) must still pass.
 
 ## 4. First administrator
 

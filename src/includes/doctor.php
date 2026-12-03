@@ -17,6 +17,7 @@ require_once __DIR__ . '/mailer.php';
 require_once __DIR__ . '/mfa.php';
 require_once __DIR__ . '/external_backup.php';
 require_once __DIR__ . '/hashing.php';
+require_once __DIR__ . '/public_url.php';
 
 const OPNG_DOCTOR_OK = 'ok';
 const OPNG_DOCTOR_WARN = 'warn';
@@ -98,6 +99,9 @@ function opng_doctor_https_state(?string $public_url): ?bool
  *   dev_reset         ?string  effective OPNG_DEV_RESET value
  *   install_creds     bool     whether OPNG_INSTALL_DB_* is still populated
  *   https             ?bool    TLS state, or null when unknown
+ *   public_url        ?string  canonical public URL (defaults to OPNG_PUBLIC_URL)
+ *   reset_available   bool     whether recovery mail can be delivered
+ *   strict            bool     whether warnings should be treated as failures
  *
  * @param array<string, mixed> $context
  * @return list<array{id: string, label: string, status: string, detail: string}>
@@ -106,6 +110,7 @@ function opng_doctor_checks(array $context): array
 {
     $results = [];
     $sapi = is_string($context['sapi'] ?? null) ? $context['sapi'] : PHP_SAPI;
+    $strict = ($context['strict'] ?? false) === true;
 
     // The runtime must be inside the supported patch range (HYG-12).
     $php_version = is_string($context['php_version'] ?? null)
@@ -259,6 +264,38 @@ function opng_doctor_checks(array $context): array
     }
     $results[] = opng_doctor_result('https', 'HTTPS', $https_status, $https_detail);
 
+    // SEC-27: reset links are only built from OPNG_PUBLIC_URL. When recovery
+    // mail is enabled, a missing or invalid public URL is a hard failure.
+    $public_url = array_key_exists('public_url', $context)
+        ? $context['public_url']
+        : (getenv('OPNG_PUBLIC_URL') ?: null);
+    $public_url_valid = is_string($public_url) && opng_public_url_valid($public_url);
+    $reset_available = array_key_exists('reset_available', $context)
+        ? $context['reset_available'] === true
+        : (opng_mail_is_deliverable() && opng_mail_validate_config() === []);
+    if ($public_url_valid) {
+        $results[] = opng_doctor_result(
+            'public_url',
+            'Public URL',
+            OPNG_DOCTOR_OK,
+            'OPNG_PUBLIC_URL is set; password-reset links use the canonical public URL.'
+        );
+    } elseif ($reset_available) {
+        $results[] = opng_doctor_result(
+            'public_url',
+            'Public URL',
+            OPNG_DOCTOR_FAIL,
+            'Password resets are enabled but OPNG_PUBLIC_URL is missing or invalid; set it to the canonical http(s) URL because reset links are never derived from the request Host.'
+        );
+    } else {
+        $results[] = opng_doctor_result(
+            'public_url',
+            'Public URL',
+            OPNG_DOCTOR_SKIP,
+            'OPNG_PUBLIC_URL is not set and recovery mail is disabled; no reset links are generated.'
+        );
+    }
+
     // Mail transport (10.1): validate the selected transport at startup. The
     // `log` transport is valid for development and never reaches a mailbox.
     $mail_config = opng_mail_config();
@@ -333,8 +370,10 @@ function opng_doctor_checks(array $context): array
         $results[] = opng_doctor_result(
             'hash_key',
             'Hashing key',
-            OPNG_DOCTOR_WARN,
-            'OPNG_HASH_KEY is not set; audit and rate-limit identifiers use an unkeyed SHA-256 that can be reversed for IP addresses and emails.'
+            $strict ? OPNG_DOCTOR_FAIL : OPNG_DOCTOR_WARN,
+            $strict
+                ? 'OPNG_HASH_KEY is required in strict mode; set 32+ bytes so audit and rate-limit identifiers use HMAC-SHA-256 instead of a reversible unkeyed SHA-256.'
+                : 'OPNG_HASH_KEY is not set; audit and rate-limit identifiers use an unkeyed SHA-256 that can be reversed for IP addresses and emails.'
         );
     } else {
         $results[] = opng_doctor_result(
