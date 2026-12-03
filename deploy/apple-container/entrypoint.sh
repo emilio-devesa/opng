@@ -38,11 +38,12 @@ done
 if [ "$(id -u)" = "0" ]; then
     # Only tmpfs paths are rewritten at runtime; /var/www/opng is already owned
     # by www-data in the image and may be on a read-only root filesystem.
+    # /run also holds supervisord's pid file and control socket.
     chown -R www-data:www-data \
         /var/lib/nginx \
         /var/lib/php/sessions \
         /tmp/client_temp /tmp/proxy_temp /tmp/fastcgi_temp /tmp/uwsgi_temp /tmp/scgi_temp \
-        /run/nginx
+        /run
 fi
 
 touch /var/lib/php/sessions/.opng-write-check 2>/dev/null \
@@ -94,5 +95,10 @@ fi
 unset OPNG_ADMIN_USERNAME OPNG_ADMIN_EMAIL OPNG_ADMIN_PASSWORD 2>/dev/null || true
 unset OPNG_INSTALL_DB_HOST OPNG_INSTALL_DB_PORT OPNG_INSTALL_DB_NAME OPNG_INSTALL_DB_USER OPNG_INSTALL_DB_PASS
 
-log "starting supervisord (Nginx on 8080, PHP-FPM on 127.0.0.1:9000)"
+log "starting supervisord as www-data (Nginx on 8080, PHP-FPM on 127.0.0.1:9000)"
+if [ "$(id -u)" = "0" ]; then
+    # Drop root after the tmpfs setup so PID 1, supervisord, Nginx and PHP-FPM
+    # run unprivileged (ROB-23).
+    exec su-exec www-data:www-data supervisord -n -c /etc/supervisord.conf
+fi
 exec supervisord -n -c /etc/supervisord.conf

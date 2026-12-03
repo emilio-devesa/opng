@@ -166,6 +166,13 @@ Configure the Phase 13 services before enabling them:
   keep audit and rate-limit identifiers keyed with HMAC-SHA-256.
 - Web requests force `display_errors=0` at runtime even when the host does not
   load `deploy/php/opng.ini`. CLI tools keep their configured value.
+- Creating an API token now asks for the current password and, when enrolled,
+  an MFA code, matching revocation. Existing tokens keep working; no data
+  migration is required.
+- Protected-thread unlock attempts are now limited per thread root and client
+  IP instead of per entry, so every reply shares one budget.
+- The Apple Container entrypoint prepares the tmpfs paths as root and then drops
+  to `www-data` with `su-exec`; supervisord, Nginx and PHP-FPM run unprivileged.
 
 After any manual import, bulk insert or restore that bypassed the application,
 rebuild and verify the counters:

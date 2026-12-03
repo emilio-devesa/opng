@@ -62,6 +62,7 @@ foreach ([
     'FROM php:8.3-fpm-alpine',
     'nginx',
     'supervisor',
+    'su-exec',
     'mariadb-client',
     'docker-php-ext-install',
     'mysqli',
@@ -130,6 +131,11 @@ $supervisor = container_file($container . '/supervisord.conf', $failures);
 foreach (['[program:php-fpm]', '[program:nginx]', 'autorestart = true', 'stdout_logfile = /dev/stdout'] as $needle) {
     expect_container(str_contains($supervisor, $needle), "supervisord.conf contains '{$needle}'", $failures);
 }
+expect_container(
+    !str_contains($supervisor, 'user = root'),
+    'supervisord does not force root after the entrypoint drops privileges',
+    $failures
+);
 
 $entrypoint = container_file($container . '/entrypoint.sh', $failures);
 foreach ([
@@ -145,6 +151,8 @@ foreach ([
     'OPNG_ADMIN_EMAIL',
     'OPNG_ADMIN_PASSWORD',
     'unset OPNG_ADMIN_USERNAME OPNG_ADMIN_EMAIL OPNG_ADMIN_PASSWORD',
+    'chown -R www-data:www-data',
+    'su-exec www-data:www-data supervisord',
     'exec supervisord',
 ] as $needle) {
     expect_container(str_contains($entrypoint, $needle), "entrypoint.sh contains '{$needle}'", $failures);

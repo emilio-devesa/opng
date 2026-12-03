@@ -237,6 +237,8 @@ Rollback:
 - Default publish is loopback only. For public access put Caddy/Nginx with TLS
   in front and set `OPNG_FORCE_HTTPS=1` plus `OPNG_PUBLIC_URL`.
 - Keep the image root filesystem read-only and the tmpfs mounts in place.
+- The entrypoint prepares the tmpfs paths as root and then drops to `www-data`
+  with `su-exec`; supervisord, Nginx and PHP-FPM run unprivileged.
 - `MARIADB_ROOT_PASSWORD` is only used to initialize the database; the app
   container never receives it.
 - Pin images by digest for reproducible deployments once the release digest is

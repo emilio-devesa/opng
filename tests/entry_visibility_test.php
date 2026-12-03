@@ -199,6 +199,21 @@ visibility_assert(
     is_file(__DIR__ . '/../src/unlock.php'),
     'the unlock route exists'
 );
+visibility_assert(
+    entry_unlock_rate_limit_key('root-id', '192.0.2.10') === 'root-id|192.0.2.10'
+        && entry_unlock_rate_limit_key(
+            entry_thread_root_id(['id' => 'reply-id', 'root_id' => 'root-id']),
+            '192.0.2.10'
+        ) === 'root-id|192.0.2.10',
+    'unlock attempts share the rate-limit budget of the whole thread'
+);
+$unlock_source = (string) file_get_contents(__DIR__ . '/../src/unlock.php');
+visibility_assert(
+    str_contains($unlock_source, "rate_limit_hit(\$db, 'entry_unlock', entry_unlock_rate_limit_key(\$root_id, client_ip())")
+        && str_contains($unlock_source, "rate_limit_clear(\$db, 'entry_unlock', entry_unlock_rate_limit_key(\$root_id, client_ip())")
+        && str_contains($unlock_source, "audit_log_record(\$db, \$user_id, 'entry.unlock', \$id)"),
+    'unlock.php limits the thread root while the audit keeps the concrete entry'
+);
 $index_source = (string) file_get_contents(__DIR__ . '/../src/index.php');
 $cursor_source = (string) file_get_contents(__DIR__ . '/../src/includes/pagination_cursor.php');
 visibility_assert(

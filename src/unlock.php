@@ -85,7 +85,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($password === null || $password === '') {
         $form_error_key = 'error_protection_password';
     } else {
-        $limit = rate_limit_hit($db, 'entry_unlock', $id . '|' . client_ip(), 10, 900);
+        $limit = rate_limit_hit($db, 'entry_unlock', entry_unlock_rate_limit_key($root_id, client_ip()), 10, 900);
         if ($limit === RateLimitResult::Unavailable) {
             $db->close();
             opng_error_redirect('error_service_unavailable');
@@ -96,7 +96,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         if (entry_protection_verify($password, (string) $entry['protection_hash'])) {
-            rate_limit_clear($db, 'entry_unlock', $id . '|' . client_ip(), 900);
+            rate_limit_clear($db, 'entry_unlock', entry_unlock_rate_limit_key($root_id, client_ip()), 900);
             entry_mark_unlocked($root_id);
             audit_log_record($db, $user_id, 'entry.unlock', $id);
             $db->close();

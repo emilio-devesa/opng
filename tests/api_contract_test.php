@@ -96,4 +96,17 @@ api_assert(
     'directory listings are disabled for the API'
 );
 
+$tokens_action = (string) file_get_contents(__DIR__ . '/../src/auth/tokens_action.php');
+$reauth_position = strpos(
+    $tokens_action,
+    "reauthenticate_user(\$db, \$user_id, \$current_password, 'api_token_create'"
+);
+$create_position = strpos($tokens_action, 'api_token_create($db, $user_id');
+api_assert(
+    $reauth_position !== false
+        && $create_position !== false
+        && $reauth_position < $create_position,
+    'creating a token requires password and MFA confirmation before minting it'
+);
+
 echo "API contract regression passed: token format, scopes, bearer auth and read-only routes.\n";

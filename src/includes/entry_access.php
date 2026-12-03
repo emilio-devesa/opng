@@ -238,6 +238,16 @@ function entry_thread_root_id(array $entry): string
 }
 
 /**
+ * Rate-limit key for password attempts against a thread. The budget is shared
+ * by every entry in the thread because a successful unlock reveals the whole
+ * thread (SEC-29).
+ */
+function entry_unlock_rate_limit_key(string $rootId, string $clientIp): string
+{
+    return $rootId . '|' . $clientIp;
+}
+
+/**
  * Whether the current session already unlocked this thread.
  */
 function entry_is_unlocked(string $rootId): bool

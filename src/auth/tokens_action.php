@@ -48,6 +48,13 @@ if ($action === 'create') {
         }
     }
     $scopes = $_POST['scopes'] ?? [];
+    $current_password = http_string_parameter($_POST, 'current_password', 72, false);
+    $mfa_code = http_string_parameter($_POST, 'mfa_code', 32, false);
+    $reauth = reauthenticate_user($db, $user_id, $current_password, 'api_token_create', $mfa_code);
+    if ($reauth !== ReauthResult::Allowed) {
+        $db->close();
+        opng_error_redirect(reauth_error_key($reauth), '../error.php');
+    }
     $created = api_token_create($db, $user_id, $name, $scopes, $expires_days);
     if ($created === null) {
         $db->close();

@@ -146,11 +146,15 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
   limit and never accepts methods other than `GET`. `last_used_at` means the
   last admitted request, not every attempt, and is refreshed at most once per
   minute per token so rate-limited requests cannot amplify writes. Revocation is
-  immediate and keeps the row for audit. Create, list and revoke tokens from the
-  account security page; administrators can review and revoke every token.
+  immediate and keeps the row for audit. Creating and revoking a token both
+  require the current password and, when enrolled, an MFA code. Create, list and
+  revoke tokens from the account security page; administrators can review and
+  revoke every token.
 - Protected-thread unlocks are tied to the authenticated identity. Signing in as
   a different account and revoking the current identity both clear the unlock
-  list, so an anonymous session cannot inherit a previous user's unlocks.
+  list, so an anonymous session cannot inherit a previous user's unlocks. Unlock
+  attempts are limited per thread root and client IP, so replies share one
+  budget.
 
 ### Backups
 
@@ -176,6 +180,8 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
 
 - Run the application image read-only (`--read-only`) with tmpfs for `/tmp`,
   `/run`, `/var/lib/nginx` and `/var/lib/php/sessions`.
+- The entrypoint prepares those tmpfs paths as root and then drops to `www-data`
+  with `su-exec`, so supervisord, Nginx and PHP-FPM run unprivileged.
 - Publish only `127.0.0.1:8080` unless a TLS reverse proxy is in front.
 - Pin images by digest, scan them (Trivy/Grype), keep the SBOM and rebuild
   promptly for base-image fixes.

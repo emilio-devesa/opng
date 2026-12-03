@@ -7,6 +7,9 @@
 - Password-reset links are now built only from `OPNG_PUBLIC_URL`; the request Host must match it or an exact `OPNG_TRUSTED_HOSTS` entry, closing Host-header injection. Recovery mail is disabled when the URL is missing.
 - `tools/doctor.php --strict` now fails when `OPNG_HASH_KEY` is missing, so production checks require keyed audit and rate-limit identifiers.
 - Web requests force `display_errors=0` at runtime and the Apache mod_php profiles disable it; CLI tools keep their configured value.
+- Creating an API token now requires the current password and, when enrolled, an MFA code, matching revocation.
+- Protected-thread unlock attempts are rate limited per thread root and client IP, so replies share one budget.
+- The Apple Container entrypoint drops from root to `www-data` with `su-exec` before starting supervisord, Nginx and PHP-FPM.
 - Added migration `0010_users_reset_token_index` and `idx_users_reset_token` so password-reset lookups no longer scan the `users` table. The canonical schema and the installer create the index idempotently.
 - CI now runs `tests/database_timeout_test.php`, `tests/lock_order_test.php` and `tests/distribution_inventory_test.sh`.
 - The admin backup warning now states that password-reset tokens are exported as NULL and must be reissued, matching the dump behavior.

@@ -15,6 +15,7 @@ FROM php:8.3-fpm-alpine AS app
 RUN apk add --no-cache \
         nginx \
         supervisor \
+        su-exec \
         curl \
         mariadb-client \
         tzdata \
