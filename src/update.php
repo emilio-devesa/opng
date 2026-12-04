@@ -13,7 +13,7 @@ require("includes/admin_metrics.php");
 require("includes/account_role.php");
 require_once("includes/entry_access.php");
 
-// ------------------ Validaciones de seguridad ------------------
+// ------------------ Security validations ------------------
 if (
     !isset($_SESSION['user_id'])
     || http_positive_integer($_SESSION['user_id']) === null

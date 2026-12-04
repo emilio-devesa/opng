@@ -1,11 +1,11 @@
 # Deploy this file as src/.htaccess when the hosting panel does not let you replace it.
 # The authoritative copy lives in src/.htaccess; keep both in sync.
 
-# Open Pastebin NG — Apache hardening (v0.8, Fases 0 y 3)
+# Open Pastebin NG — Apache hardening (v0.8, Phases 0 and 3)
 # ------------------------------------------------------------------
-# Bloquea el acceso HTTP directo a ficheros que solo deben cargarse
-# desde PHP (require/include) y nunca servirse a los visitantes.
-# Compatible con Apache 2.4 (mod_authz_host).
+# Block direct HTTP access to files that must only be loaded from PHP
+# (require/include) and must never be served to visitors.
+# Compatible with Apache 2.4 (mod_authz_host).
 # ------------------------------------------------------------------
 
 <FilesMatch "^(config\.php|config\.example\.php|rules\.xml)$">
@@ -37,15 +37,15 @@ ErrorDocument 500 /500.php
 </FilesMatch>
 
 # ------------------------------------------------------------------
-# Sin listados de directorio (fix R7). Si un directorio no tiene
-# index, Apache devuelve 403 en lugar de mostrar su contenido.
+# No directory listings (fix R7). If a directory has no index,
+# Apache returns 403 instead of showing its contents.
 # ------------------------------------------------------------------
 Options -Indexes
 
 # ------------------------------------------------------------------
-# Cabeceras de seguridad (fix R7). Los recursos se sirven en local y los
-# estilos y scripts inline se han eliminado, por lo que no se necesitan
-# excepciones unsafe-inline.
+# Security headers (fix R7). Assets are served locally and inline
+# styles and scripts have been removed, so no unsafe-inline
+# exceptions are needed.
 # ------------------------------------------------------------------
 <IfModule mod_headers.c>
     Header always set X-Content-Type-Options "nosniff"

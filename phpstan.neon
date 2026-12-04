@@ -4,13 +4,13 @@ parameters:
         - src
         - tools
     excludePaths:
-        # Credenciales locales: no está en el repo y no debe analizarse.
-        # El `(?)` lo marca como opcional para que el análisis funcione en CI,
-        # donde src/config.php no existe.
+        # Local credentials: not in the repository and must not be analysed.
+        # The `(?)` marks it as optional so analysis works in CI, where
+        # src/config.php does not exist.
         - src/config.php (?)
     ignoreErrors:
-        # Las credenciales llegan por require de config.php, que no se
-        # versiona. Se declaran aquí para que el análisis sea idéntico
-        # con y sin config.php presente.
+        # Credentials arrive through the require of config.php, which is not
+        # versioned. They are declared here so analysis is identical
+        # with and without config.php present.
         - '#Variable \$(mysql_server|mysql_username|mysql_password|mysql_dbname) might not be defined\.#'
     reportUnmatchedIgnoredErrors: true

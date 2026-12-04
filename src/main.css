@@ -1,18 +1,18 @@
 /* ==========================================================================
-   Open Pastebin NG — Hoja de estilos
+   Open Pastebin NG — Stylesheet
    --------------------------------------------------------------------------
-   Hoja completa reescrita (v0.8, Fase 3) para light mode y dark mode.
+   Complete stylesheet rewritten (v0.8, Phase 3) for light and dark mode.
 
-   - Tokens CSS en :root (light) y body.dark-mode (dark).
-   - Unico mecanismo de temas: la clase .dark-mode se aplica en <body> desde
-     assets/js/dark-mode.js (localStorage "theme"). El valor por defecto es
-     light (sin clase) y el oscuro se activa con body.dark-mode.
-   - No se usan fuentes externas: sistema para texto y mono para codigo.
-   - Sin librerias: solo CSS puro, sin frameworks.
+   - CSS tokens in :root (light) and body.dark-mode (dark).
+   - Single theme mechanism: the .dark-mode class is applied to <body> from
+     assets/js/dark-mode.js (localStorage "theme"). The default is light
+     (no class) and dark mode is enabled with body.dark-mode.
+   - No external fonts: system fonts for text and monospace for code.
+   - No libraries: plain CSS only, no frameworks.
    ========================================================================== */
 
 /* ========================= */
-/* TOKENS DE COLOR Y TIPOGRAFIA */
+/* COLOR AND TYPOGRAPHY TOKENS */
 /* ========================= */
 :root {
     --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
@@ -27,24 +27,25 @@
     --muted: #5b6b85;
     --border: #e2e8f2;
 
-    /* Controles del header: en modo claro necesitan un borde y una
-       superficie propios para no fundirse con el fondo. */
+    /* Header controls: in light mode they need their own border and
+       surface so they do not blend into the background. */
     --control-bg: #ffffff;
     --control-bg-hover: #f1f5fc;
     --control-border: #7c8aa3;
     --control-shadow: 0 1px 2px rgba(23, 40, 76, 0.1);
 
-    /* Acciones primarias (buscar, crear): chip tonal claro en modo claro
-       y relleno de acento en modo oscuro, para que el cambio de tema sea
-       visible y el contraste se mantenga. */
+    /* Primary actions (search, create): a light tonal chip in light mode
+       and an accent fill in dark mode, so the theme change stays visible
+       and contrast is preserved. */
     --action-bg: #e0e7ff;
     --action-bg-hover: var(--accent);
     --action-text: #3730a3;
     --action-text-hover: #ffffff;
     --action-border: #a5b4fc;
 
-    /* Rellenos con texto blanco. Se separan de --accent, que en modo oscuro
-       es un color de texto claro y no alcanzaría 4,5:1 como fondo. */
+    /* Fills with white text. They are kept separate from --accent, which
+       is a light text color in dark mode and would not reach 4.5:1 as a
+       background. */
     --button-bg: #4f46e5;
     --button-bg-hover: #3730a3;
     --button-text: #ffffff;
@@ -55,7 +56,7 @@
     --accent-strong: #4338ca;
     --accent-soft: rgba(79, 70, 229, 0.08);
     --accent-ring: rgba(79, 70, 229, 0.25);
-    /* Anillo de foco sólido: 6,25:1 sobre --bg y 6,7:1 sobre blanco. */
+    /* Solid focus ring: 6.25:1 on --bg and 6.7:1 on white. */
     --focus-ring: #1d4ed8;
 
     --danger: #b91c1c;
@@ -102,7 +103,7 @@ body.dark-mode {
     --accent-strong: #6366f1;
     --accent-soft: rgba(129, 140, 248, 0.12);
     --accent-ring: rgba(129, 140, 248, 0.35);
-    /* Anillo de foco sólido: 11,64:1 sobre --surface y 12,62:1 sobre --bg. */
+    /* Solid focus ring: 11.64:1 on --surface and 12.62:1 on --bg. */
     --focus-ring: #c7d2fe;
 
     --danger: #f87171;
@@ -257,7 +258,7 @@ footer .footer-version {
 }
 
 /* ========================= */
-/* TARJETAS / CAJAS */
+/* CARDS / BOXES */
 /* ========================= */
 .container {
     display: flex;
@@ -275,7 +276,7 @@ footer .footer-version {
 }
 
 /* ========================= */
-/* FLASH / MENSAJES */
+/* FLASH / MESSAGES */
 /* ========================= */
 .flash-message {
     background: var(--success-soft);
@@ -287,7 +288,7 @@ footer .footer-version {
 }
 
 /* ========================= */
-/* BÚSQUEDA */
+/* SEARCH */
 /* ========================= */
 form.search-form {
     display: flex;
@@ -417,7 +418,7 @@ form.search-form button {
 }
 
 /* ========================= */
-/* TABLAS — LISTADO */
+/* TABLES — LISTING */
 /* ========================= */
 .table-scroll {
     width: 100%;
@@ -487,7 +488,7 @@ form.search-form button {
 }
 
 /* ========================= */
-/* TABLAS — CÓDIGO */
+/* TABLES — CODE */
 /* ========================= */
 .code-view {
     display: grid;
@@ -544,7 +545,7 @@ form.search-form button {
 }
 
 /* ========================= */
-/* CÓDIGO */
+/* CODE */
 /* ========================= */
 pre {
     margin: 0;
@@ -651,7 +652,7 @@ pre code {
 }
 
 /* ========================= */
-/* BOTONES */
+/* BUTTONS */
 /* ========================= */
 button {
     display: inline-block;
@@ -844,7 +845,7 @@ form[action="drop_id.php"] button[type="submit"]:hover {
 }
 
 /* ========================= */
-/* CONTROLES DE FORMULARIO */
+/* FORM CONTROLS */
 /* ========================= */
 label {
     display: block;
@@ -1292,7 +1293,7 @@ textarea[name="input_text"] {
 }
 
 /* ========================= */
-/* FORMULARIOS — RESTO (dentro de #Content) */
+/* FORMS — REMAINDER (inside #Content) */
 /* ========================= */
 #Content form:not(.search-form) {
     margin: 0 0 1.25rem;
@@ -2105,7 +2106,7 @@ legend {
 }
 
 /* ========================= */
-/* CONTROLES DE TEMA / IDIOMA */
+/* THEME / LANGUAGE CONTROLS */
 /* ========================= */
 #theme-toggle {
     display: inline-flex;
@@ -2396,7 +2397,7 @@ legend {
 }
 
 /* ========================= */
-/* PAGINACION — ESTILO CHIP */
+/* PAGINATION — CHIP STYLE */
 /* ========================= */
 .pagination {
     display: flex;
@@ -2443,7 +2444,7 @@ legend {
 }
 
 /* ========================= */
-/* FILA DE LISTADO: CREATE | PAG. | BUSQUEDA */
+/* LISTING ROW: CREATE | PAGE | SEARCH */
 /* ========================= */
 .list-toolbar {
     display: grid;
@@ -2471,7 +2472,7 @@ legend {
 }
 
 /* ========================= */
-/* VOLVER ARRIBA */
+/* BACK TO TOP */
 /* ========================= */
 footer .back-to-top {
     display: inline-flex;
@@ -2496,7 +2497,7 @@ footer .back-to-top:hover {
 }
 
 /* ========================= */
-/* PESTAÑAS (VIEW / EDIT / REPLY) */
+/* TABS (VIEW / EDIT / REPLY) */
 /* ========================= */
 .tabs {
     display: flex;
@@ -2525,7 +2526,7 @@ footer .back-to-top:hover {
 }
 
 /* ========================= */
-/* HISTORIAL / GRAFO DE HILO */
+/* HISTORY / THREAD GRAPH */
 /* ========================= */
 .history-summary {
     display: flex;
@@ -2784,7 +2785,7 @@ footer .back-to-top:hover {
 }
 
 /* ========================= */
-/* ICONOS SVG (UX-08) */
+/* SVG ICONS (UX-08) */
 /* ========================= */
 .icon {
     width: 1.25em;
@@ -2813,7 +2814,7 @@ body.dark-mode #theme-toggle .theme-icon-light {
 }
 
 /* ========================= */
-/* TAMAÑO DEL CÓDIGO (UX-10) */
+/* CODE SIZE (UX-10) */
 /* ========================= */
 .code-font-controls {
     display: flex;
@@ -2845,7 +2846,7 @@ html.code-font-large .code-view pre {
 }
 
 /* ========================= */
-/* ACCESIBILIDAD */
+/* ACCESSIBILITY */
 /* ========================= */
 @media (prefers-reduced-motion: reduce) {
     *,
@@ -2857,7 +2858,7 @@ html.code-font-large .code-view pre {
 }
 
 /* ========================= */
-/* IMPRESIÓN (UX-10) */
+/* PRINT (UX-10) */
 /* ========================= */
 @media print {
     #SiteHeader,

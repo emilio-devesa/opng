@@ -1,8 +1,8 @@
-# Open Pastebin NG — internal directory (v0.8, Fase 3)
+# Open Pastebin NG — internal directory (v0.8, Phase 3)
 # ------------------------------------------------------------------
-# `src/includes/` solo debe cargarse con require/include desde PHP.
-# Nunca se sirve directamente por HTTP (fix R7).
-# Compatible con Apache 2.4 (mod_authz_core) y 2.2.
+# `src/includes/` must only be loaded with require/include from PHP.
+# It is never served directly over HTTP (fix R7).
+# Compatible with Apache 2.4 (mod_authz_core) and 2.2.
 # ------------------------------------------------------------------
 
 <IfModule mod_authz_core.c>

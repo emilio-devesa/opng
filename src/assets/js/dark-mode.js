@@ -1,19 +1,19 @@
-// Modo oscuro.
-// Se encapsula en una IIFE: los scripts clásicos comparten el ámbito global y
-// antes este fichero y language.js declaraban ambos `const basePath`, lo que
-// provocaba "Identifier 'basePath' has already been declared" y dejaba el
-// segundo script (el del idioma) sin ejecutar.
+// Dark mode.
+// Wrapped in an IIFE: classic scripts share the global scope, and this file
+// and language.js used to declare `const basePath` twice, which raised
+// "Identifier 'basePath' has already been declared" and left the second
+// script (the language one) unexecuted.
 (function () {
     "use strict";
 
     document.addEventListener("DOMContentLoaded", function () {
         const themeToggle = document.getElementById("theme-toggle");
-        if (!themeToggle) return; // Evita errores si el botón no está presente
+        if (!themeToggle) return; // Avoid errors when the button is absent
 
         const currentTheme = localStorage.getItem("theme") || "light";
         applyTheme(currentTheme);
 
-        // Alternar entre los modos
+        // Toggle between modes
         themeToggle.addEventListener("click", function () {
             const newTheme = document.body.classList.contains("dark-mode") ? "light" : "dark";
             applyTheme(newTheme);
