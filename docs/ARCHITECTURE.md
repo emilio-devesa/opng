@@ -183,11 +183,13 @@ large admin backup.
   also see their own private entries and administrators see every visibility;
   unlisted entries stay out of the listing except for administrators. Replies
   copy the parent's access fields; editing a root propagates them to the thread.
-- **API tokens** (`includes/api_tokens.php`, `src/api/v1/`): SHA-256 token
-  storage, `read`/`write` scopes, expiry, revocation, per-token rate limits,
-  throttled `last_used_at` after admission and a read-only v1 router that reuses
-  the public visibility filter. Creating a token requires the current password
-  and, when enrolled, an MFA code, like revocation.
+- **API tokens** (`includes/api_tokens.php`, `src/api/v1/`, `src/api/v2/`):
+  SHA-256 token storage, `read`/`write` scopes, expiry, revocation, per-token
+  rate limits, throttled `last_used_at` after admission and a read-only API that
+  reuses the public visibility filter. v1 keeps offset pagination; v2 uses
+  opaque date/id cursors (`meta.next_cursor`) and rejects offset. Both versions
+  share the same per-token budget. Creating a token requires the current
+  password and, when enrolled, an MFA code, like revocation.
 - **Observability** (`includes/logging.php`, `admin/audit.php`): single-line JSON
   logs with request IDs, an audit viewer with filters and a rate-limit/quota
   panel.

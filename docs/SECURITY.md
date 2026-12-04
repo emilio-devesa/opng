@@ -140,10 +140,12 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
   time budget and resumes with the remaining backlog on the next run, so a
   large backlog does not hold the global lock for the whole purge. Set
   `OPNG_TRASH_RETENTION_DAYS` and schedule `tools/trash_purge.php`.
-- API tokens are shown once and stored as SHA-256 hashes. The v1 API requires
-  the `read` scope, lists only public live entries, withholds password-protected
-  bodies even from valid read tokens, applies a per-token rate
-  limit and never accepts methods other than `GET`. `last_used_at` means the
+- API tokens are shown once and stored as SHA-256 hashes. The v1 and v2 APIs
+  require the `read` scope, list only public live entries, withhold
+  password-protected bodies even from valid read tokens, apply a shared
+  per-token rate limit and never accept methods other than `GET`. v1 keeps
+  offset pagination; v2 uses opaque date/id cursors that are position markers,
+  not secrets, and rejects offset. `last_used_at` means the
   last admitted request, not every attempt, and is refreshed at most once per
   minute per token so rate-limited requests cannot amplify writes. Revocation is
   immediate and keeps the row for audit. Creating and revoking a token both

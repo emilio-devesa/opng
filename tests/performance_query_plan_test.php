@@ -6,6 +6,7 @@ if (getenv('OPNG_TEST_ALLOW_PERFORMANCE_FIXTURES') !== '1') {
 
 require __DIR__ . '/../src/config.php';
 require __DIR__ . '/../src/includes/pagination_cursor.php';
+require __DIR__ . '/../src/includes/api_listing.php';
 require __DIR__ . '/../src/includes/thread.php';
 
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
@@ -202,6 +203,25 @@ try {
         throw new RuntimeException('Author listing did not use idx_entries_author without filesort.');
     }
 
+    // API v2 keeps the same (date, id) ordering as v1 but replaces OFFSET with
+    // an opaque cursor, so its production query must stay on the date index.
+    $api_cursor = [
+        'id' => $prefix . '00000',
+        'date' => gmdate('Y-m-d H:i:s', $base_timestamp),
+    ];
+    $api_query = api_v2_listing_query(null, $api_cursor, 20);
+    $api_explain = $db->prepare('EXPLAIN ' . $api_query['sql']);
+    $api_explain->bind_param($api_query['types'], ...$api_query['params']);
+    $api_explain->execute();
+    $api_plan = $api_explain->get_result()->fetch_assoc();
+    $api_explain->close();
+    if (
+        !in_array($api_plan['key'] ?? null, ['idx_entries_cursor', 'idx_entries_date', 'idx_entries_deleted'], true)
+        || str_contains(strtolower((string) ($api_plan['Extra'] ?? '')), 'filesort')
+    ) {
+        throw new RuntimeException('The API v2 cursor listing did not use a date index without filesort.');
+    }
+
     // Signed-in listings add the viewer's own private entries. That OR must
     // keep the ordering index and must not require a filesort.
     $viewer_listing = build_listing_query(null, null, null, 'date', 'desc', $owner_id, 'user');
@@ -264,7 +284,7 @@ try {
         throw new RuntimeException('A username prefix search did not use the unique index.');
     }
 
-    echo "PASS: FULLTEXT, cursor-listing (including author), production history, counter, and admin user query plans use their indexes on synthetic rows\n";
+    echo "PASS: FULLTEXT, cursor-listing (including author and API v2), production history, counter, and admin user query plans use their indexes on synthetic rows\n";
 } finally {
     if ($transaction_started) {
         $db->rollback();

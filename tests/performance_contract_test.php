@@ -125,7 +125,7 @@ assert_perf(
     $failures
 );
 
-$apiIndex = file_get_contents($root . '/src/api/v1/index.php');
+$apiIndex = file_get_contents($root . '/src/includes/api_router.php');
 $apiRatePosition = is_string($apiIndex) ? strpos($apiIndex, 'rate_limit_hit(') : false;
 $apiTouchPosition = is_string($apiIndex) ? strpos($apiIndex, 'api_token_touch(') : false;
 assert_perf(

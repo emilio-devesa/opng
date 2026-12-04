@@ -173,6 +173,10 @@ Configure the Phase 13 services before enabling them:
   IP instead of per entry, so every reply shares one budget.
 - The Apple Container entrypoint prepares the tmpfs paths as root and then drops
   to `www-data` with `su-exec`; supervisord, Nginx and PHP-FPM run unprivileged.
+- The read-only API now also exposes the same routes under `/api/v2/`. v2
+  replaces `offset` with opaque cursor pagination (`?cursor=` and
+  `meta.next_cursor`) and rejects `offset`; `/api/v1/` keeps its offset
+  contract, so existing clients do not change. No data migration is required.
 
 After any manual import, bulk insert or restore that bypassed the application,
 rebuild and verify the counters:
@@ -203,7 +207,8 @@ Fix every failure. Then verify:
    unlock flow.
 5. Download an admin backup, run `php tools/backup_external.php`, and verify a
    backup into a disposable schema.
-6. Create an API token and call `GET /api/v1/entries` with it.
+6. Create an API token and call `GET /api/v1/entries` with it. Repeat against
+   `/api/v2/entries` and follow `meta.next_cursor`; v2 rejects `offset`.
 7. `curl -fsS https://paste.example.com/healthz.php` returns `200` and
    `{"status":"ok"}`. The schema version is only returned when the request
    sends the optional `OPNG_HEALTHZ_DETAIL_TOKEN` as a bearer token; the

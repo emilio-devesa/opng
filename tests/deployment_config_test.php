@@ -69,6 +69,9 @@ if (!is_string($nginx)) {
         'location ^~ /includes/',
         'location ^~ /classes/',
         'location = /install.php',
+        'location ^~ /api/v1/',
+        'location ^~ /api/v2/',
+        '$document_root/api/v2/index.php',
         'tests|tools|database|deploy|docs',
         'Strict-Transport-Security',
         "form-action 'self'",
@@ -84,6 +87,9 @@ if (!is_string($apple_nginx)) {
 } else {
     contains_all('deploy/apple-container/nginx.conf', $apple_nginx, [
         'location ^~ /classes/',
+        'location ^~ /api/v1/',
+        'location ^~ /api/v2/',
+        '$document_root/api/v2/index.php',
         "form-action 'self'",
         'Permissions-Policy',
         'Cross-Origin-Opener-Policy',

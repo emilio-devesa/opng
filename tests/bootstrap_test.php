@@ -106,6 +106,7 @@ foreach ([
     'src/auth/login.php' => "require_once __DIR__ . '/../bootstrap.php';",
     'src/admin/admin.php' => "require_once __DIR__ . '/../bootstrap.php';",
     'src/api/v1/index.php' => "require_once __DIR__ . '/../../bootstrap.php';",
+    'src/api/v2/index.php' => "require_once __DIR__ . '/../../bootstrap.php';",
 ] as $path => $expected) {
     $source = file_get_contents($root . '/' . $path);
     expect_bootstrap(

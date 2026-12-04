@@ -2,6 +2,7 @@
 
 require __DIR__ . '/../src/includes/topic_search.php';
 require __DIR__ . '/../src/includes/pagination_cursor.php';
+require __DIR__ . '/../src/includes/api_listing.php';
 require __DIR__ . '/../src/includes/user_quota.php';
 
 function assert_value(mixed $expected, mixed $actual, string $message): void
@@ -59,6 +60,60 @@ assert_value(
     ],
     entry_cursor_condition($cursor, 'older'),
     'older-page cursors use a stable date/id boundary'
+);
+$v2_first_page = api_v2_listing_query(null, null, 20);
+assert_value(
+    'i',
+    $v2_first_page['types'],
+    'the API v2 first page binds only the limit'
+);
+assert_value(
+    [21],
+    $v2_first_page['params'],
+    'API v2 fetches one extra row to detect the next page'
+);
+assert_value(
+    true,
+    str_contains($v2_first_page['sql'], 'LIMIT ?')
+        && !str_contains($v2_first_page['sql'], 'OFFSET'),
+    'API v2 uses cursor pagination without OFFSET'
+);
+assert_value(
+    true,
+    str_contains($v2_first_page['sql'], "entries.visibility = 'public'"),
+    'API v2 keeps the public visibility filter'
+);
+$v2_next_page = api_v2_listing_query(null, $cursor, 20);
+assert_value(
+    'sssi',
+    $v2_next_page['types'],
+    'API v2 binds the cursor date, date, id and limit in order'
+);
+assert_value(
+    ['2025-11-02 12:30:45', '2025-11-02 12:30:45', 'seed0059', 21],
+    $v2_next_page['params'],
+    'API v2 binds the cursor boundary and the look-ahead limit'
+);
+assert_value(
+    true,
+    str_contains($v2_next_page['sql'], '(entries.date < ? OR (entries.date = ? AND entries.id < ?))'),
+    'API v2 continues after the opaque cursor'
+);
+$v2_topic_page = api_v2_listing_query('+needle*', $cursor, 20);
+assert_value(
+    'ssssi',
+    $v2_topic_page['types'],
+    'API v2 binds the topic filter before the cursor and limit'
+);
+assert_value(
+    ['+needle*', '2025-11-02 12:30:45', '2025-11-02 12:30:45', 'seed0059', 21],
+    $v2_topic_page['params'],
+    'API v2 keeps the topic, cursor and limit parameters in SQL order'
+);
+assert_value(
+    true,
+    str_contains($v2_topic_page['sql'], 'MATCH(entries.topic) AGAINST (? IN BOOLEAN MODE)'),
+    'API v2 applies the FULLTEXT topic filter to cursor pages'
 );
 $listing_cursor = [
     'sort' => 'topic',

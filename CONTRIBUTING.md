@@ -99,7 +99,7 @@ Requirements are PHP on a supported patch level, Composer, MySQL or MariaDB, and
 | `tools/` | CLI development tools, including the sample-data seeder. |
 | `deploy/` | Example deployment configuration, including Nginx. |
 | `docs/` | Installation, upgrade, backup/restore, security and website guides. |
-| `.github/workflows/` | CI lint, static analysis, regression checks, and isolated database jobs. |
+| `.github/workflows/` | Reusable CI suite (`ci-tests.yml`), branch CI, release gate and container workflow. |
 | `screenshots/` | Project screenshots used by the README and the GitHub Pages site. |
 | `gh-pages` branch | Static project website (no PHP application files). See [`docs/WEBSITE.md`](docs/WEBSITE.md). |
 
