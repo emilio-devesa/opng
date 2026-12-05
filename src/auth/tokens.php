@@ -85,6 +85,14 @@ require(__DIR__ . '/../includes/layout_header.php');
                         <option value="" data-i18n="api_token_expiry_never">Never</option>
                     </select>
                 </p>
+                <p>
+                    <label for="create_password" data-i18n="reauth_password">Current password:</label>
+                    <input id="create_password" type="password" name="current_password" maxlength="72" autocomplete="current-password" required>
+                </p>
+                <p>
+                    <label for="create_mfa" data-i18n="mfa_code_optional">Authentication code (if enabled):</label>
+                    <input id="create_mfa" type="text" name="mfa_code" maxlength="32" inputmode="numeric" autocomplete="one-time-code">
+                </p>
                 <button type="submit" data-i18n="api_token_create">Create token</button>
             </form>
         </section>

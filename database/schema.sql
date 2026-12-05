@@ -24,7 +24,8 @@ CREATE TABLE IF NOT EXISTS users (
     mfa_enabled TINYINT UNSIGNED NOT NULL DEFAULT 0,
     mfa_enrolled_at DATETIME NULL,
     KEY idx_users_created (created_at, id),
-    KEY idx_users_role (role, created_at)
+    KEY idx_users_role (role, created_at),
+    KEY idx_users_reset_token (reset_token)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS entries (
@@ -155,4 +156,5 @@ INSERT IGNORE INTO schema_migrations (version) VALUES
     ('0006_entry_author_label'),
     ('0007_admin_mfa'),
     ('0008_entry_retention'),
-    ('0009_api_tokens');
+    ('0009_api_tokens'),
+    ('0010_users_reset_token_index');

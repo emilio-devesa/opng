@@ -22,8 +22,13 @@
  *     OPNG_FORCE_HTTPS=1          Mark the session cookie Secure when TLS
  *                                 terminates at a proxy that PHP cannot see.
  *     OPNG_PUBLIC_URL             Canonical public URL (for example
- *                                 https://paste.example.com). Used by
- *                                 tools/doctor.php to verify HTTPS.
+ *                                 https://paste.example.com). Required for
+ *                                 password-reset delivery: reset links are
+ *                                 never built from the request Host.
+ *     OPNG_TRUSTED_HOSTS          Additional comma-separated hosts accepted
+ *                                 for password-reset requests (exact match,
+ *                                 no wildcards), for example when a proxy
+ *                                 rewrites the Host header.
  *     OPNG_TRUSTED_PROXIES        Comma-separated IPs/CIDRs of reverse proxies
  *                                 (for example 10.0.0.0/8,192.0.2.10). Only
  *                                 their X-Forwarded-For header is trusted for

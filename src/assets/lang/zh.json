@@ -133,7 +133,7 @@
     "admin_view_instructions": "查看说明",
     "admin_entry_delete_help": "按 ID 删除粘贴内容。你需要输入当前密码。",
     "admin_seed_password_warning": "所有生成的账户都使用已知的开发密码 Password123!。切勿在生产环境使用示例账户或此密码，并在测试后删除示例账户。",
-    "admin_backup_warning": "备份包含密码哈希和密码重置令牌，请妥善保管。导入备份会替换所选数据库中的表。",
+    "admin_backup_warning": "备份包含密码哈希。密码重置令牌会以 NULL 导出，必须重新签发。请妥善保管。导入备份会替换所选数据库中的表。",
     "admin_user_confirm_action": "请确认此用户管理操作。删除账户及可能删除其粘贴内容均不可撤销。",
     "admin_delete_database_warning": "此操作需要手动执行且不可撤销。",
     "admin_delete_database_reason": "Web 应用没有删除数据库的权限。请使用 MAMP 数据库管理工具；不要向运行账户授予 DROP 权限。",

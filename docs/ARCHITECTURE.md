@@ -137,8 +137,9 @@ rely on `idx_audit_created (created_at, id)`.
 - `0007_admin_mfa` adds the encrypted TOTP secret, enrollment timestamp and
   recovery-code table; `0008_entry_retention` adds visibility, expiry,
   protection and soft-delete columns plus their indexes; `0009_api_tokens` adds
-  the hashed personal-token table. All three check `information_schema` first and
-  are safe to replay.
+  the hashed personal-token table; `0010_users_reset_token_index` indexes the
+  password-reset lookup. All of them check `information_schema` first and are
+  safe to replay.
 - `DELIMITER` is a native-client command, not SQL. Do not put stored routines
   with embedded semicolons in a migration file; apply those with `mysql` or
   `mariadb` and document the manual step.
@@ -155,11 +156,13 @@ large admin backup.
 ## Phase 13 components
 
 - **Mail and recovery** (`includes/mailer.php`, `mail_templates.php`,
-  `password_reset.php`): a native SMTP client with STARTTLS/implicit TLS and
-  AUTH, PHP `mail()` for local sendmail, and a development log transport. The
-  doctor validates the selected transport before the login page advertises
-  recovery. Reset tokens are hashed and short-lived; the local simulation is
-  loopback-only.
+  `password_reset.php`, `public_url.php`): a native SMTP client with
+  STARTTLS/implicit TLS and AUTH, PHP `mail()` for local sendmail, and a
+  development log transport. The doctor validates the selected transport before
+  the login page advertises recovery. Reset links are built only from
+  `OPNG_PUBLIC_URL`; the request Host must match it or an exact
+  `OPNG_TRUSTED_HOSTS` entry. Reset tokens are hashed and short-lived; the local
+  simulation is loopback-only.
 - **MFA** (`includes/mfa.php`, `auth/mfa.php`, `auth/mfa_enroll.php`): RFC 6238
   TOTP, AES-256-GCM secret storage under `OPNG_MFA_KEY`, hashed one-time
   recovery codes, mandatory enrollment for the lowest-id administrator and an
@@ -174,15 +177,19 @@ large admin backup.
   trash.
 - **Visibility and protection** (`includes/entry_access.php`, `src/unlock.php`):
   server-side public/unlisted/private checks, absolute expiry, Argon2id password
-  protection and session unlock per thread root. The home listing is
-  viewer-aware: guests see public entries, signed-in authors also see their own
-  private entries and administrators see every visibility; unlisted entries stay
-  out of the listing except for administrators. Replies copy the parent's
-  access fields; editing a root propagates them to the thread.
-- **API tokens** (`includes/api_tokens.php`, `src/api/v1/`): SHA-256 token
-  storage, `read`/`write` scopes, expiry, revocation, per-token rate limits,
-  throttled `last_used_at` after admission and a read-only v1 router that reuses
-  the public visibility filter.
+  protection and session unlock per thread root. Unlock attempts are rate
+  limited per thread root and client IP, so replies share the same budget. The
+  home listing is viewer-aware: guests see public entries, signed-in authors
+  also see their own private entries and administrators see every visibility;
+  unlisted entries stay out of the listing except for administrators. Replies
+  copy the parent's access fields; editing a root propagates them to the thread.
+- **API tokens** (`includes/api_tokens.php`, `src/api/v1/`, `src/api/v2/`):
+  SHA-256 token storage, `read`/`write` scopes, expiry, revocation, per-token
+  rate limits, throttled `last_used_at` after admission and a read-only API that
+  reuses the public visibility filter. v1 keeps offset pagination; v2 uses
+  opaque date/id cursors (`meta.next_cursor`) and rejects offset. Both versions
+  share the same per-token budget. Creating a token requires the current
+  password and, when enrolled, an MFA code, like revocation.
 - **Observability** (`includes/logging.php`, `admin/audit.php`): single-line JSON
   logs with request IDs, an audit viewer with filters and a rate-limit/quota
   panel.

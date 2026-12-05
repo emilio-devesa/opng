@@ -163,9 +163,25 @@ if [ "$build" -eq 1 ] || ! container image inspect "$image" >/dev/null 2>&1; the
     container build -t "$image" -f "$script_dir/Containerfile" "$repo_root"
 fi
 
+# The runtime creates named volumes owned by root, while the image runs as
+# www-data (ROB-23). Hand the backup volume to www-data before the app starts
+# so backup.sh can write and restore.sh can read. The helper overrides the
+# image user only for the chown and does not run the entrypoint or any service.
+# A volume cannot be mounted twice at once, so call this only while the app
+# container is stopped. It also fixes volumes created by 1.3.0.
+prepare_backup_volume() {
+    if ! container run --rm --user root --entrypoint /bin/sh \
+        --volume "${backup_volume}:/backups" \
+        "$image" -c 'chown www-data:www-data /backups && chmod 0755 /backups' >/dev/null; then
+        echo "ERROR: could not prepare ${backup_volume} for www-data." >&2
+        exit 1
+    fi
+}
+
 if container inspect "$app_container" >/dev/null 2>&1; then
     if ! container exec "$app_container" true >/dev/null 2>&1; then
         echo "Starting existing application container ${app_container}"
+        prepare_backup_volume
         container start "$app_container" >/dev/null
     else
         echo "Application container ${app_container} is already running"
@@ -192,6 +208,7 @@ else
             --env-file "$migrate_env" --entrypoint php "$image" src/install.php
     fi
     echo "Starting application container ${app_container}"
+    prepare_backup_volume
     container run -d --name "$app_container" \
         --network "$network" \
         --publish "$publish" \

@@ -74,6 +74,8 @@ foreach ([
     'rm -f /var/www/opng/src/config.php',
     'cp /var/www/opng/src/config.example.php /var/www/opng/src/config.php',
     'chmod 0600 /var/www/opng/src/config.php',
+    '/var/lib/nginx/logs',
+    'USER www-data',
     'EXPOSE 8080',
     'HEALTHCHECK',
     'ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]',
@@ -83,6 +85,11 @@ foreach ([
 expect_container(
     !str_contains($dockerfile, 'OPNG_DB_PASS=') && !str_contains($dockerfile, 'MARIADB_ROOT_PASSWORD='),
     'Containerfile bakes no database secrets into the image',
+    $failures
+);
+expect_container(
+    !str_contains($dockerfile, 'su-exec'),
+    'Containerfile does not install su-exec; the image starts as www-data',
     $failures
 );
 
@@ -96,6 +103,9 @@ foreach ([
     'location ~ ^/(config\\.php|config\\.example\\.php|rules\\.xml)',
     'location ^~ /includes/',
     'location ^~ /classes/',
+    'location ^~ /api/v1/',
+    'location ^~ /api/v2/',
+    '$document_root/api/v2/index.php',
     'location = /install.php',
     'location ~ ^/(tests|tools|database|deploy|docs)/',
     'location ~ /\\.(?!well-known)',
@@ -130,6 +140,11 @@ $supervisor = container_file($container . '/supervisord.conf', $failures);
 foreach (['[program:php-fpm]', '[program:nginx]', 'autorestart = true', 'stdout_logfile = /dev/stdout'] as $needle) {
     expect_container(str_contains($supervisor, $needle), "supervisord.conf contains '{$needle}'", $failures);
 }
+expect_container(
+    !str_contains($supervisor, 'user = root'),
+    'supervisord does not force root',
+    $failures
+);
 
 $entrypoint = container_file($container . '/entrypoint.sh', $failures);
 foreach ([
@@ -145,10 +160,17 @@ foreach ([
     'OPNG_ADMIN_EMAIL',
     'OPNG_ADMIN_PASSWORD',
     'unset OPNG_ADMIN_USERNAME OPNG_ADMIN_EMAIL OPNG_ADMIN_PASSWORD',
+    'run this image as www-data',
+    '/var/lib/nginx/logs',
     'exec supervisord',
 ] as $needle) {
     expect_container(str_contains($entrypoint, $needle), "entrypoint.sh contains '{$needle}'", $failures);
 }
+expect_container(
+    !str_contains($entrypoint, 'su-exec'),
+    'entrypoint.sh does not re-execute supervisord through su-exec',
+    $failures
+);
 expect_container(
     !str_contains($entrypoint, 'OPNG_DB_ROOT_PASSWORD'),
     'entrypoint.sh never reads the MariaDB root password',
@@ -186,6 +208,8 @@ foreach ([
     '--env-file "$migrate_env" --entrypoint php "$image" src/install.php',
     'chmod 600 "$app_env"',
     'healthcheck.sh',
+    'prepare_backup_volume',
+    'chown www-data:www-data /backups',
 ] as $needle) {
     expect_container(str_contains($start, $needle), "start.sh contains '{$needle}'", $failures);
 }

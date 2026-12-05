@@ -112,8 +112,8 @@ Each applied pair is written to the audit log.
   `protection_hash` and `deleted_at` with their indexes. Existing rows remain
   public and never expire.
 - `0009_api_tokens` adds the `api_tokens` table for hashed personal tokens.
-- All six migrations are idempotent and safe to re-run if a previous attempt was
-  interrupted.
+- All migrations in this list are idempotent and safe to re-run if a previous
+  attempt was interrupted.
 
 ### From 1.2.x to 1.3
 
@@ -151,6 +151,46 @@ Configure the Phase 13 services before enabling them:
   `OPNG_BACKUP_S3_*`, `OPNG_BACKUP_RETENTION_DAYS` and optionally
   `OPNG_BACKUP_KEY` for local AES-256-GCM encryption.
 
+### From 1.3.x to 1.4
+
+- `0010_users_reset_token_index` adds `idx_users_reset_token` so password-reset
+  lookups no longer scan the `users` table. The migration checks
+  `information_schema` first and is safe to re-run.
+- Password-reset links now require `OPNG_PUBLIC_URL`. The value is the only
+  source for the link, and the request Host must match it (or an exact
+  `OPNG_TRUSTED_HOSTS` entry). Installations that deliver recovery mail must set
+  `OPNG_PUBLIC_URL`; without it the reset flow is hidden and `tools/doctor.php`
+  reports a failure.
+- `tools/doctor.php --strict` now treats a missing `OPNG_HASH_KEY` as a
+  failure. Set 32+ raw bytes or a base64 value (`openssl rand -base64 32`) to
+  keep audit and rate-limit identifiers keyed with HMAC-SHA-256.
+- Web requests force `display_errors=0` at runtime even when the host does not
+  load `deploy/php/opng.ini`. CLI tools keep their configured value.
+- `deploy/php/opng.ini` now sets `max_execution_time=60` so slow requests have a
+  bounded ceiling; the backup endpoint still raises its own limit with
+  `set_time_limit()`. Copy the new file or add the value to the FPM pool, then
+  reload PHP-FPM.
+- Creating an API token now asks for the current password and, when enrolled,
+  an MFA code, matching revocation. Existing tokens keep working; no data
+  migration is required.
+- Protected-thread unlock attempts are now limited per thread root and client
+  IP instead of per entry, so every reply shares one budget.
+- The Apple Container image now runs as `www-data` from the start (`USER` in the
+  Containerfile); the entrypoint rejects root. Supervisord, Nginx and PHP-FPM
+  run unprivileged, and the runtime stdout/stderr FIFOs stay writable. Do not
+  override the image user with `--user root` for the application container;
+  `start.sh` uses a one-shot root helper only to hand the backup volume to
+  `www-data`. Keep the read-only rootfs and the tmpfs mounts documented in
+  `docs/APPLE-CONTAINER.md`.
+- The first `start.sh` after upgrading re-owns the existing `opng-backups`
+  volume for `www-data`, so `backup.sh` keeps working. Dumps created by 1.3.0
+  are normally world-readable (0644) and remain usable; copy them off the host
+  before upgrading as usual.
+- The read-only API now also exposes the same routes under `/api/v2/`. v2
+  replaces `offset` with opaque cursor pagination (`?cursor=` and
+  `meta.next_cursor`) and rejects `offset`; `/api/v1/` keeps its offset
+  contract, so existing clients do not change. No data migration is required.
+
 After any manual import, bulk insert or restore that bypassed the application,
 rebuild and verify the counters:
 
@@ -180,7 +220,8 @@ Fix every failure. Then verify:
    unlock flow.
 5. Download an admin backup, run `php tools/backup_external.php`, and verify a
    backup into a disposable schema.
-6. Create an API token and call `GET /api/v1/entries` with it.
+6. Create an API token and call `GET /api/v1/entries` with it. Repeat against
+   `/api/v2/entries` and follow `meta.next_cursor`; v2 rejects `offset`.
 7. `curl -fsS https://paste.example.com/healthz.php` returns `200` and
    `{"status":"ok"}`. The schema version is only returned when the request
    sends the optional `OPNG_HEALTHZ_DETAIL_TOKEN` as a bearer token; the

@@ -1,6 +1,6 @@
-// Ayuda contextual de un campo: hover/focus la muestran en escritorio y un
-// clic o toque la abre y cierra. Solo puede haber una abierta a la vez y Escape
-// devuelve el foco al botón, igual que la ayuda del buscador.
+// Contextual help for a field: hover/focus shows it on desktop, and a click
+// or tap opens and closes it. Only one can be open at a time, and Escape
+// returns focus to the button, matching the search help.
 (function () {
     "use strict";
 

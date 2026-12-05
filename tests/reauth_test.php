@@ -56,6 +56,7 @@ foreach ([
     '/src/admin/empty.php' => 'admin_reauth_empty',
     '/src/admin/user_action.php' => 'admin_reauth_user',
     '/src/admin/drop_id.php' => 'entry_delete',
+    '/src/auth/tokens_action.php' => 'api_token_create',
 ] as $path => $action) {
     $source = file_get_contents($root . $path);
     expect_reauth(
@@ -88,6 +89,17 @@ foreach ([
         );
     }
 }
+
+$tokens_page = (string) file_get_contents($root . '/src/auth/tokens.php');
+expect_reauth(
+    str_contains($tokens_page, 'id="create_password"')
+        && str_contains($tokens_page, 'name="current_password"')
+        && str_contains($tokens_page, 'id="create_mfa"')
+        && str_contains($tokens_page, 'name="mfa_code"')
+        && str_contains($tokens_page, 'autocomplete="current-password"'),
+    'the token creation form asks for the current password and an MFA code',
+    $failures
+);
 
 foreach (['en', 'es', 'de', 'fr', 'pt', 'zh'] as $language) {
     $catalog = json_decode((string) file_get_contents($root . "/src/assets/lang/{$language}.json"), true);

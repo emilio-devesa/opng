@@ -61,6 +61,11 @@ expect_migration(
     'the API token migration is present and recognized',
     $failures
 );
+expect_migration(
+    array_key_exists('0010_users_reset_token_index', $migrations),
+    'the password-reset token index migration is present and recognized',
+    $failures
+);
 $mfa_migration = file_get_contents($migrations['0007_admin_mfa'] ?? '');
 expect_migration(
     is_string($mfa_migration)
@@ -94,6 +99,15 @@ expect_migration(
         && str_contains($tokens_migration, 'UNIQUE KEY uniq_api_token_hash')
         && str_contains($tokens_migration, 'ON DELETE CASCADE'),
     'the API token migration creates the hashed-token table idempotently',
+    $failures
+);
+$reset_index_migration = file_get_contents($migrations['0010_users_reset_token_index'] ?? '');
+expect_migration(
+    is_string($reset_index_migration)
+        && str_contains($reset_index_migration, 'information_schema.STATISTICS')
+        && str_contains($reset_index_migration, 'idx_users_reset_token')
+        && str_contains($reset_index_migration, 'ADD INDEX idx_users_reset_token (reset_token)'),
+    'the reset-token migration adds the lookup index idempotently',
     $failures
 );
 $storage_counters_migration = file_get_contents($migrations['0005_storage_counters'] ?? '');
@@ -231,6 +245,7 @@ foreach ([
     'author_label',
     'idx_users_created',
     'idx_users_role',
+    'idx_users_reset_token',
     'idx_entries_cursor',
     'idx_entries_parent',
     'idx_entries_root',

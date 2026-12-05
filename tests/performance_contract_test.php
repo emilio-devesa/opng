@@ -59,8 +59,17 @@ assert_perf(
     is_string($install)
         && str_contains($install, 'idx_users_created')
         && str_contains($install, 'idx_users_role')
+        && str_contains($install, 'idx_users_reset_token')
         && str_contains($install, 'install_index_exists($conn, \'users\''),
-    'the installer creates the users date and role indexes idempotently',
+    'the installer creates the users date, role and reset-token indexes idempotently',
+    $failures
+);
+
+$schema = file_get_contents($root . '/database/schema.sql');
+assert_perf(
+    is_string($schema)
+        && str_contains($schema, 'KEY idx_users_reset_token (reset_token)'),
+    'the canonical schema indexes password-reset token lookups',
     $failures
 );
 
@@ -116,7 +125,7 @@ assert_perf(
     $failures
 );
 
-$apiIndex = file_get_contents($root . '/src/api/v1/index.php');
+$apiIndex = file_get_contents($root . '/src/includes/api_router.php');
 $apiRatePosition = is_string($apiIndex) ? strpos($apiIndex, 'rate_limit_hit(') : false;
 $apiTouchPosition = is_string($apiIndex) ? strpos($apiIndex, 'api_token_touch(') : false;
 assert_perf(

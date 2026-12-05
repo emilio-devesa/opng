@@ -89,6 +89,7 @@ try {
         '0007_admin_mfa',
         '0008_entry_retention',
         '0009_api_tokens',
+        '0010_users_reset_token_index',
     ], $schema_versions) !== []) {
         schema_drift_fail('database/schema.sql did not record every migration version');
     }

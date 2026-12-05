@@ -35,6 +35,7 @@ foreach ([
     'deploy/apache/htaccess',
     'deploy/nginx/opng.conf',
     'deploy/php/opng.ini',
+    '.github/workflows/ci-tests.yml',
     '.github/workflows/release.yml',
     '.github/workflows/container.yml',
 ] as $relative) {
@@ -167,6 +168,25 @@ expect_release(
     && str_contains($release_workflow, "find /tmp/opng-smoke -mindepth 1 -maxdepth 1 -type d -name 'opng-*'")
     && str_contains($release_workflow, 'test -n "$package"'),
     'the release workflow tests, smoke-tests and publishes checksummed artifacts',
+    $failures
+);
+
+$ci_tests_workflow = file_get_contents($root . '/.github/workflows/ci-tests.yml');
+$ci_workflow = file_get_contents($root . '/.github/workflows/ci.yml');
+expect_release(
+    is_string($ci_tests_workflow)
+    && str_contains($ci_tests_workflow, 'workflow_call:')
+    && str_contains($ci_tests_workflow, 'database-mariadb:')
+    && str_contains($ci_tests_workflow, 'accessibility:')
+    && str_contains($ci_tests_workflow, 'php tests/release_contract_test.php')
+    && str_contains($ci_tests_workflow, 'php tests/schema_drift_test.php')
+    && str_contains($ci_tests_workflow, 'php tests/api_contract_test.php')
+    && is_string($ci_workflow)
+    && str_contains($ci_workflow, 'uses: ./.github/workflows/ci-tests.yml')
+    && is_string($release_workflow)
+    && str_contains($release_workflow, 'uses: ./.github/workflows/ci-tests.yml')
+    && str_contains($release_workflow, 'needs: ci'),
+    'the release workflow reuses the full CI suite before publishing',
     $failures
 );
 

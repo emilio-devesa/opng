@@ -55,6 +55,7 @@ foreach ([
     '0007_admin_mfa',
     '0008_entry_retention',
     '0009_api_tokens',
+    '0010_users_reset_token_index',
 ] as $expected_migration) {
     if (!in_array($expected_migration, $migration_versions, true)) {
         throw new RuntimeException("The installer did not record migration {$expected_migration}.");
@@ -170,7 +171,7 @@ while ($user_index_row = $user_index_result->fetch_assoc()) {
     $user_index_names[] = $user_index_row['INDEX_NAME'];
 }
 $user_index_result->free();
-foreach (['idx_users_created', 'idx_users_role'] as $required_user_index) {
+foreach (['idx_users_created', 'idx_users_role', 'idx_users_reset_token'] as $required_user_index) {
     if (!in_array($required_user_index, $user_index_names, true)) {
         throw new RuntimeException("The users index {$required_user_index} is missing.");
     }

@@ -787,13 +787,13 @@ require(__DIR__ . "/../includes/layout_header.php");
 
             <article class="admin-db-card">
                 <h2 data-i18n="admin_download_backup">Download backup</h2>
-                <p class="form-help" data-i18n="admin_backup_warning">The backup contains password hashes and password-reset tokens. Store it securely. Importing it replaces tables in the selected database.</p>
+                <p class="form-help" data-i18n="admin_backup_warning">The backup contains password hashes. Password-reset tokens are exported as NULL and must be reissued. Store it securely. Importing it replaces tables in the selected database.</p>
                 <form action="backup.php" method="post" autocomplete="off">
                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token, ENT_QUOTES, 'UTF-8'); ?>">
                     <button type="button" class="admin-action-trigger" data-admin-dialog-open aria-haspopup="dialog" aria-controls="admin-backup-dialog" data-i18n="admin_download_backup">Download backup</button>
                     <dialog id="admin-backup-dialog" class="admin-action-dialog" aria-labelledby="admin-backup-dialog-title">
                         <h2 id="admin-backup-dialog-title" data-i18n="admin_download_backup">Download backup</h2>
-                        <p data-i18n="admin_backup_warning">The backup contains password hashes and password-reset tokens. Store it securely. Importing it replaces tables in the selected database.</p>
+                        <p data-i18n="admin_backup_warning">The backup contains password hashes. Password-reset tokens are exported as NULL and must be reissued. Store it securely. Importing it replaces tables in the selected database.</p>
                         <div class="admin-dialog-field">
                             <label for="backup_current_password" data-i18n="reauth_password">Current password:</label>
                             <input id="backup_current_password" type="password" name="current_password" maxlength="72" autocomplete="current-password" required>

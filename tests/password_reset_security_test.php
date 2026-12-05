@@ -89,6 +89,73 @@ $token_hash = password_reset_token_hash($token);
 assert_same(hash('sha256', $token), $token_hash, 'valid reset tokens are stored as SHA-256 hashes');
 assert_same(null, password_reset_token_hash('not-a-token'), 'malformed reset tokens are rejected');
 
+// SEC-27: reset links never use the request Host, and requests from an
+// unexpected Host are rejected even with a valid public URL.
+putenv('OPNG_DEV_RESET');
+putenv('OPNG_PUBLIC_URL');
+$_SERVER['HTTP_HOST'] = 'evil.example';
+assert_same(
+    null,
+    password_reset_public_base_url(),
+    'without OPNG_PUBLIC_URL the reset base URL is not derived from Host'
+);
+assert_same(null, password_reset_link($token), 'without OPNG_PUBLIC_URL no reset link is generated');
+
+putenv('OPNG_PUBLIC_URL=https://paste.example.test');
+assert_same(
+    'https://paste.example.test',
+    password_reset_public_base_url(),
+    'a valid OPNG_PUBLIC_URL is authoritative'
+);
+assert_same(
+    'https://paste.example.test/auth/reset_password.php?token=' . $token,
+    password_reset_link($token),
+    'reset links use the configured public URL'
+);
+assert_same(false, opng_request_host_allowed(), 'a forged Host is rejected even with a valid public URL');
+assert_same(false, password_reset_available(), 'reset stays unavailable when the Host does not match');
+
+$_SERVER['HTTP_HOST'] = 'paste.example.test';
+assert_same(true, opng_request_host_allowed(), 'the canonical host is accepted');
+assert_same(
+    'https://paste.example.test/auth/reset_password.php?token=' . $token,
+    password_reset_link($token),
+    'the request Host never changes the generated link'
+);
+
+putenv('OPNG_MAIL_TRANSPORT=smtp');
+putenv('OPNG_MAIL_SMTP_HOST=smtp.example.test');
+putenv('OPNG_MAIL_FROM=no-reply@example.test');
+assert_same(true, password_reset_available(), 'reset is available with mail configured and a matching Host');
+
+$_SERVER['HTTP_HOST'] = 'evil.example';
+assert_same(false, password_reset_available(), 'reset is unavailable when the Host does not match');
+
+$_SERVER['HTTP_HOST'] = 'internal.example:8443';
+putenv('OPNG_TRUSTED_HOSTS=internal.example:8443,[::1]:8080');
+assert_same(true, opng_request_host_allowed(), 'OPNG_TRUSTED_HOSTS extends the allowed hosts');
+
+$_SERVER['HTTP_HOST'] = "paste.example.test\r\nX-Injected: 1";
+assert_same(false, opng_request_host_allowed(), 'CR/LF in the Host header is rejected');
+
+putenv('OPNG_PUBLIC_URL=ftp://paste.example.test');
+assert_same(null, password_reset_public_base_url(), 'non-http(s) public URLs are rejected');
+
+putenv('OPNG_PUBLIC_URL');
+putenv('OPNG_TRUSTED_HOSTS=evil.example');
+$_SERVER['HTTP_HOST'] = 'evil.example';
+assert_same(
+    false,
+    password_reset_available(),
+    'trusted hosts alone do not enable reset without a public URL'
+);
+
+putenv('OPNG_TRUSTED_HOSTS');
+putenv('OPNG_MAIL_TRANSPORT');
+putenv('OPNG_MAIL_SMTP_HOST');
+putenv('OPNG_MAIL_FROM');
+$_SERVER['HTTP_HOST'] = 'localhost';
+
 putenv('OPNG_DEV_RESET');
 assert_public_route_disabled(
     'request',

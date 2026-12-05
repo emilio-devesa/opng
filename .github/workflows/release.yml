@@ -9,8 +9,15 @@ permissions:
   contents: write
 
 jobs:
+  ci:
+    name: Full CI gate
+    uses: ./.github/workflows/ci-tests.yml
+    permissions:
+      contents: read
+
   classic:
     name: Build and publish classic release
+    needs: ci
     runs-on: ubuntu-latest
     services:
       mysql:

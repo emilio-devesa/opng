@@ -41,13 +41,16 @@ Edit `deploy/apple-container/opng.env`:
 - Leave `OPNG_FORCE_HTTPS` empty while testing on `http://127.0.0.1:8080`.
   Set it to `1` only when a TLS proxy terminates HTTPS in front of the app;
   otherwise the session cookie is marked `Secure` and login fails.
-- Set `OPNG_PUBLIC_URL` to the URL users actually open.
+- Set `OPNG_PUBLIC_URL` to the URL users actually open. It is required for
+  password-reset delivery: links are built only from this value, and the request
+  Host must match it (or an exact `OPNG_TRUSTED_HOSTS` entry).
 - Set a unique `OPNG_INSTALL_DB_PASS` for `OPNG_INSTALL_DB_USER`.
   `OPNG_AUTO_MIGRATE=1` runs the installer in a disposable container when
   creating the app, including replacement for upgrade. Restarting the same
   container never migrates. Set `0` for an externally managed schema.
 - Set `OPNG_HASH_KEY` (`openssl rand -base64 32`) so audit and rate-limit
-  identifiers use HMAC-SHA-256. The doctor warns while it is missing.
+  identifiers use HMAC-SHA-256. The doctor warns while it is missing and
+  `--strict` fails.
 
 The file contains secrets. It is excluded from the image context
 (`.containerignore`/`.dockerignore`) and must never be committed. Remove
@@ -97,8 +100,9 @@ The script:
    3306 is **not** published to the host.
 4. Builds `opng-app:1.3.0` from `deploy/apple-container/Containerfile` when it
    is missing or `--build` is given.
-5. Runs any requested migration with `--rm`, then starts the app with `--read-only` and tmpfs for `/tmp`, `/run`,
-   `/var/lib/nginx` and `/var/lib/php/sessions`, publishing only
+5. Runs any requested migration with `--rm`, hands `opng-backups` to
+   `www-data`, then starts the app with `--read-only` and tmpfs for `/tmp`,
+   `/run`, `/var/lib/nginx` and `/var/lib/php/sessions`, publishing only
    `127.0.0.1:8080`.
 6. Waits up to 60 seconds for `/healthz.php`.
 
@@ -129,7 +133,8 @@ healthcheck does not need it.
 On plain `http://127.0.0.1:8080`, `php tools/doctor.php` intentionally reports
 the HTTPS check as a failure because TLS is not terminated yet. Re-run it with
 the real HTTPS `OPNG_PUBLIC_URL` once the reverse proxy is in place; the other
-checks (database, schema, password, error display) must still pass.
+checks (database, schema, password, error display, public URL and recovery
+mail) must still pass.
 
 ## 4. First administrator
 
@@ -168,7 +173,11 @@ unless `--allow-argv-password` is explicit.
 ```
 
 Backups are written to the `opng-backups` volume at `/backups`, with a
-`.sha256` sidecar. Copy them off the host regularly:
+`.sha256` sidecar. `start.sh` hands the root-owned volume to `www-data` before
+the app mounts it, because the image itself runs unprivileged (ROB-23). A
+volume cannot be mounted by two running containers at once, so `backup.sh` and
+`restore.sh` operate on the running app instead of starting another container
+that mounts it. Copy backups off the host regularly:
 
 ```bash
 umask 077
@@ -233,6 +242,10 @@ Rollback:
 - Default publish is loopback only. For public access put Caddy/Nginx with TLS
   in front and set `OPNG_FORCE_HTTPS=1` plus `OPNG_PUBLIC_URL`.
 - Keep the image root filesystem read-only and the tmpfs mounts in place.
+- The image runs as `www-data` (`USER` in the Containerfile); the entrypoint
+  rejects root so the runtime stdout/stderr FIFOs stay writable. Supervisord,
+  Nginx and PHP-FPM run unprivileged. The only root helper is the one-shot
+  `chown` of `opng-backups` in `start.sh`, which does not run the entrypoint.
 - `MARIADB_ROOT_PASSWORD` is only used to initialize the database; the app
   container never receives it.
 - Pin images by digest for reproducible deployments once the release digest is

@@ -58,6 +58,7 @@ foreach ([
     'opng_icon',
     'opng_hash_identifier',
     'opng_send_request_id_header',
+    'opng_harden_error_display',
 ] as $function) {
     expect_bootstrap(function_exists($function), "bootstrap loads {$function}()", $failures);
 }
@@ -67,10 +68,37 @@ expect_bootstrap(
     is_string($bootstrap)
         && str_contains($bootstrap, 'spl_autoload_register')
         && str_contains($bootstrap, "define('OPNG_CLASSES_DIR'")
-        && str_contains($bootstrap, "require_once __DIR__ . '/includes/db.php'"),
+        && str_contains($bootstrap, "require_once __DIR__ . '/includes/db.php'")
+        && str_contains($bootstrap, 'opng_harden_error_display()'),
     'bootstrap registers the autoloader and loads the foundation libraries',
     $failures
 );
+
+// SEC-31: a web SAPI must hide diagnostics even when the host does not load
+// deploy/php/opng.ini. CLI tools keep their configured value.
+$previous_display_errors = ini_get('display_errors');
+$previous_log_errors = ini_get('log_errors');
+ini_set('display_errors', '1');
+ini_set('log_errors', '0');
+opng_harden_error_display('fpm-fcgi');
+expect_bootstrap(
+    ini_get('display_errors') === '0' && ini_get('log_errors') === '1',
+    'the web bootstrap forces display_errors off and keeps error logging on',
+    $failures
+);
+ini_set('display_errors', '1');
+opng_harden_error_display('cli');
+expect_bootstrap(
+    ini_get('display_errors') === '1',
+    'the CLI keeps its configured display_errors value',
+    $failures
+);
+if ($previous_display_errors !== false) {
+    ini_set('display_errors', $previous_display_errors);
+}
+if ($previous_log_errors !== false) {
+    ini_set('log_errors', $previous_log_errors);
+}
 
 foreach ([
     'src/index.php' => "require_once __DIR__ . '/bootstrap.php';",
@@ -78,6 +106,7 @@ foreach ([
     'src/auth/login.php' => "require_once __DIR__ . '/../bootstrap.php';",
     'src/admin/admin.php' => "require_once __DIR__ . '/../bootstrap.php';",
     'src/api/v1/index.php' => "require_once __DIR__ . '/../../bootstrap.php';",
+    'src/api/v2/index.php' => "require_once __DIR__ . '/../../bootstrap.php';",
 ] as $path => $expected) {
     $source = file_get_contents($root . '/' . $path);
     expect_bootstrap(

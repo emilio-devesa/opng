@@ -1,12 +1,12 @@
-// Selector de idioma.
-// Se encapsula en una IIFE: los scripts clásicos comparten el ámbito global y
-// antes este fichero y dark-mode.js declaraban ambos `const basePath`, lo que
-// provocaba "Identifier 'basePath' has already been declared" y hacía que este
-// script no se ejecutara (el selector no cambiaba el idioma).
+// Language selector.
+// Wrapped in an IIFE: classic scripts share the global scope, and this file
+// and dark-mode.js used to declare `const basePath` twice, which raised
+// "Identifier 'basePath' has already been declared" and stopped this script
+// from running (the selector did not change the language).
 (function () {
     "use strict";
 
-    // Prefijo de rutas (capturado en tiempo de carga; en subdirectorios como admin/ o auth/)
+    // Path prefix (captured at load time; in subdirectories such as admin/ or auth/)
     const basePath = (document.currentScript && document.currentScript.dataset.base) || "";
     const languageVersion = (document.currentScript && document.currentScript.dataset.languageVersion) || "";
     const validLanguages = ["en", "es", "de", "fr", "pt", "zh"];
@@ -45,12 +45,12 @@
 
     document.addEventListener("DOMContentLoaded", function () {
         const languageSelector = document.getElementById("language-selector");
-        if (!languageSelector) return; // Evitar errores si el selector no está presente
+        if (!languageSelector) return; // Avoid errors when the selector is absent
 
-        // Aplicar el idioma guardado al selector y al documento
+        // Apply the saved language to the selector and the document
         languageSelector.value = savedLang;
 
-        // Cargar traducciones y aplicarlas
+        // Load translations and apply them
         function loadTranslations(lang) {
             const cachedTranslations = translationCache.get(lang);
             if (cachedTranslations) {
@@ -67,12 +67,12 @@
                     translationCache.set(lang, data);
                     applyTranslations(data, lang);
                 })
-                .catch(error => console.error("Error cargando traducciones:", error));
+                .catch(error => console.error("Failed to load translations:", error));
         }
 
         function applyTranslations(data, lang) {
-            // Reemplazar textos en la página usando data del JSON.
-            // textContent (no innerHTML): las traducciones son texto plano.
+            // Replace page text using the JSON data.
+            // textContent (not innerHTML): translations are plain text.
             document.querySelectorAll("[data-i18n]").forEach(el => {
                 const key = el.getAttribute("data-i18n");
                 if (!Object.prototype.hasOwnProperty.call(data, key)) return;
@@ -99,24 +99,24 @@
             }));
         }
 
-        // Aplicar traducciones al cargar la página
+        // Apply translations when the page loads
         loadTranslations(savedLang);
 
-        // Manejar el cambio de idioma sin recargar la página
+        // Handle language changes without reloading the page
         languageSelector.addEventListener("change", function () {
             const selectedLang = this.value;
             if (!validLanguages.includes(selectedLang)) return;
 
-            // Guardar en localStorage y en la cookie que usa el servidor para
-            // renderizar el idioma antes del primer pintado (UX-04).
+            // Save to localStorage and to the cookie the server uses to
+            // render the language before the first paint (UX-04).
             localStorage.setItem("lang", selectedLang);
             writeLanguageCookie(selectedLang);
             savedLang = selectedLang;
 
-            // Cambiar atributo lang de HTML
+            // Change the HTML lang attribute
             document.documentElement.lang = selectedLang;
 
-            // Cargar y aplicar nuevas traducciones
+            // Load and apply the new translations
             loadTranslations(selectedLang);
         });
     });

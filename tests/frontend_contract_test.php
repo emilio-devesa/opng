@@ -36,6 +36,29 @@ foreach ($catalogs as $language => $catalog) {
     }
 }
 
+$backup_warning = $catalogs['en']['admin_backup_warning'] ?? '';
+if (
+    !is_string($backup_warning)
+    || !str_contains($backup_warning, 'exported as NULL')
+    || str_contains($backup_warning, 'password-reset tokens')
+) {
+    $failures[] = 'The English backup warning must state that reset tokens are exported as NULL';
+}
+foreach ($catalogs as $language => $catalog) {
+    $warning = $catalog['admin_backup_warning'] ?? '';
+    if (!is_string($warning) || !str_contains($warning, 'NULL')) {
+        $failures[] = "The {$language} backup warning must mention NULL reset tokens";
+    }
+}
+$admin_page = file_get_contents($root . '/src/admin/admin.php');
+if (
+    !is_string($admin_page)
+    || !str_contains($admin_page, 'Password-reset tokens are exported as NULL')
+    || str_contains($admin_page, 'password hashes and password-reset tokens')
+) {
+    $failures[] = 'The admin backup dialog must not claim that reset tokens are included';
+}
+
 $required_keys = [
     'copy_error',
     'delete_confirm',

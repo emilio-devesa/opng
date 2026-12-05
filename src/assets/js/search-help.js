@@ -1,5 +1,5 @@
-// Ayuda de búsqueda como disclosure accesible: además de hover/focus en
-// escritorio, un clic (o toque) abre y cierra la explicación, y Escape la cierra.
+// Search help as an accessible disclosure: in addition to hover/focus on
+// desktop, a click (or tap) opens and closes the explanation, and Escape closes it.
 (function () {
     "use strict";
 

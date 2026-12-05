@@ -73,7 +73,8 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
 ### PHP
 
 - `display_errors=Off`, `log_errors=On`, `expose_php=Off`.
-- Load `deploy/php/opng.ini` (OPcache, realpath cache, `post_max_size=4M`).
+- Load `deploy/php/opng.ini` (OPcache, realpath cache, `max_execution_time=60`,
+  `post_max_size=4M`). The backup endpoint raises its own limit.
 - `session.use_strict_mode=1`, `session.cookie_httponly=1` in the pool.
 - Restart PHP-FPM after deploying code when `opcache.validate_timestamps=0`.
 - Keep PHP and extensions patched. PHP 8.2+ is required.
@@ -98,7 +99,8 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
   backup downloads with hashed IPs and hashed email targets. Set
   `OPNG_HASH_KEY` (32+ raw bytes or base64) so those identifiers use
   HMAC-SHA-256 instead of an unkeyed SHA-256 that is reversible for IP addresses
-  and emails; the doctor warns while the key is missing. Review the audit log
+  and emails; the doctor warns while the key is missing and `--strict` treats
+  the missing key as a failure. Review the audit log
   during incident response; prune it with `tools/audit_prune.php`
   (`OPNG_AUDIT_RETENTION_DAYS`, default 90). Request-time pruning is limited to
   one 1,000-row batch and runs after the business transaction commits. The
@@ -109,9 +111,12 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
   account recovery. SMTP uses STARTTLS/implicit TLS and optional AUTH; verify
   certificates in production (`OPNG_MAIL_SMTP_VERIFY_PEER=1`). The `log`
   transport writes message bodies to the application log and is for development
-  only. Set `OPNG_PUBLIC_URL` behind a reverse proxy so reset links are absolute.
+  only. Set `OPNG_PUBLIC_URL` to the canonical URL; it is required for recovery
+  mail and is the only source for reset links, which are never built from the
+  request Host. The request Host must match `OPNG_PUBLIC_URL` or an exact
+  `OPNG_TRUSTED_HOSTS` entry, otherwise the flow stays hidden.
   `tools/doctor.php --strict` rejects an invalid transport, sender or SMTP
-  configuration.
+  configuration, and a missing public URL while recovery is enabled.
 - Administrator MFA uses TOTP (RFC 6238) and one-time recovery codes. The TOTP
   secret is encrypted at rest with AES-256-GCM under `OPNG_MFA_KEY` (base64,
   exactly 32 bytes); recovery codes are stored as SHA-256 hashes. Keep the key
@@ -136,17 +141,23 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
   time budget and resumes with the remaining backlog on the next run, so a
   large backlog does not hold the global lock for the whole purge. Set
   `OPNG_TRASH_RETENTION_DAYS` and schedule `tools/trash_purge.php`.
-- API tokens are shown once and stored as SHA-256 hashes. The v1 API requires
-  the `read` scope, lists only public live entries, withholds password-protected
-  bodies even from valid read tokens, applies a per-token rate
-  limit and never accepts methods other than `GET`. `last_used_at` means the
+- API tokens are shown once and stored as SHA-256 hashes. The v1 and v2 APIs
+  require the `read` scope, list only public live entries, withhold
+  password-protected bodies even from valid read tokens, apply a shared
+  per-token rate limit and never accept methods other than `GET`. v1 keeps
+  offset pagination; v2 uses opaque date/id cursors that are position markers,
+  not secrets, and rejects offset. `last_used_at` means the
   last admitted request, not every attempt, and is refreshed at most once per
   minute per token so rate-limited requests cannot amplify writes. Revocation is
-  immediate and keeps the row for audit. Create, list and revoke tokens from the
-  account security page; administrators can review and revoke every token.
+  immediate and keeps the row for audit. Creating and revoking a token both
+  require the current password and, when enrolled, an MFA code. Create, list and
+  revoke tokens from the account security page; administrators can review and
+  revoke every token.
 - Protected-thread unlocks are tied to the authenticated identity. Signing in as
   a different account and revoking the current identity both clear the unlock
-  list, so an anonymous session cannot inherit a previous user's unlocks.
+  list, so an anonymous session cannot inherit a previous user's unlocks. Unlock
+  attempts are limited per thread root and client IP, so replies share one
+  budget.
 
 ### Backups
 
@@ -172,6 +183,11 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
 
 - Run the application image read-only (`--read-only`) with tmpfs for `/tmp`,
   `/run`, `/var/lib/nginx` and `/var/lib/php/sessions`.
+- The image sets `USER www-data`, and the entrypoint rejects root, so
+  supervisord, Nginx and PHP-FPM run unprivileged. The runtime stdout/stderr
+  FIFOs stay owned by `www-data` and `container logs` keeps working. The
+  root-owned `opng-backups` volume is handed to `www-data` by `start.sh` before
+  the app mounts it.
 - Publish only `127.0.0.1:8080` unless a TLS reverse proxy is in front.
 - Pin images by digest, scan them (Trivy/Grype), keep the SBOM and rebuild
   promptly for base-image fixes.

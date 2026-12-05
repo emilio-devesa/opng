@@ -53,16 +53,18 @@ $_SERVER['HTTP_AUTHORIZATION'] = 'Basic abc';
 api_assert(api_token_bearer_from_server() === null, 'non-bearer credentials are rejected');
 unset($_SERVER['HTTP_AUTHORIZATION']);
 
-$router = (string) file_get_contents(__DIR__ . '/../src/api/v1/index.php');
-api_assert($router !== '', 'the API router exists');
+$router = (string) file_get_contents(__DIR__ . '/../src/includes/api_router.php');
+$v1_entry = (string) file_get_contents(__DIR__ . '/../src/api/v1/index.php');
+$v2_entry = (string) file_get_contents(__DIR__ . '/../src/api/v2/index.php');
+api_assert($router !== '', 'the shared API router exists');
 api_assert(
-    str_contains($router, "require_once('../../includes/api_tokens.php')")
+    str_contains($router, "require_once __DIR__ . '/api_tokens.php'")
         && str_contains($router, 'api_token_authenticate($db, $token)'),
     'the router authenticates bearer tokens'
 );
 api_assert(
     str_contains($router, "api_token_scope_allows(\$identity['scopes'], 'read')"),
-    'the v1 surface requires the read scope'
+    'the API surface requires the read scope'
 );
 api_assert(
     str_contains($router, "rate_limit_hit(\$db, 'api_v1'")
@@ -79,21 +81,67 @@ api_assert(
 );
 api_assert(
     preg_match('/\b(?:INSERT\s+INTO|UPDATE\s+|DELETE\s+FROM)\b/i', $router) !== 1,
-    'the v1 API surface is read-only'
+    'the API surface is read-only'
 );
 api_assert(
     str_contains($router, "'/entries'") || str_contains($router, "segments[0] !== 'entries'"),
     'the router exposes the entries collection'
 );
-
-$htaccess = (string) file_get_contents(__DIR__ . '/../src/api/v1/.htaccess');
 api_assert(
-    str_contains($htaccess, 'RewriteRule ^ index.php [QSA,L]'),
-    'the API front controller rewrites unknown paths to index.php'
+    str_contains($v1_entry, "api_handle_request('v1')")
+        && str_contains($v2_entry, "api_handle_request('v2')"),
+    'the v1 and v2 entry points select their API contract'
 );
 api_assert(
-    str_contains($htaccess, 'Options -Indexes'),
-    'directory listings are disabled for the API'
+    str_contains($router, 'api_list_entries_v1(')
+        && str_contains($router, 'api_list_entries_v2(')
+        && str_contains($router, 'decode_entry_cursor(')
+        && str_contains($router, 'encode_entry_cursor(')
+        && str_contains($router, 'next_cursor'),
+    'API v2 lists entries with opaque cursors and returns the next cursor'
+);
+api_assert(
+    str_contains($router, "array_key_exists('offset', \$_GET)")
+        && str_contains($router, "'invalid_pagination'")
+        && str_contains($router, "'invalid_cursor'"),
+    'API v2 rejects offset pagination and malformed cursors'
+);
+api_assert(
+    str_contains($router, 'LIMIT ? OFFSET ?'),
+    'API v1 keeps its offset pagination contract'
+);
+$api_listing = (string) file_get_contents(__DIR__ . '/../src/includes/api_listing.php');
+api_assert(
+    str_contains($api_listing, "entry_public_filter_sql('entries')")
+        && str_contains($api_listing, 'entry_cursor_condition($cursor')
+        && str_contains($api_listing, 'LIMIT ?')
+        && !str_contains($api_listing, 'OFFSET ?'),
+    'the v2 listing query is cursor-only'
 );
 
-echo "API contract regression passed: token format, scopes, bearer auth and read-only routes.\n";
+foreach (['v1', 'v2'] as $version) {
+    $htaccess = (string) file_get_contents(__DIR__ . '/../src/api/' . $version . '/.htaccess');
+    api_assert(
+        str_contains($htaccess, 'RewriteRule ^ index.php [QSA,L]'),
+        "the API {$version} front controller rewrites unknown paths to index.php"
+    );
+    api_assert(
+        str_contains($htaccess, 'Options -Indexes'),
+        "directory listings are disabled for the API {$version}"
+    );
+}
+
+$tokens_action = (string) file_get_contents(__DIR__ . '/../src/auth/tokens_action.php');
+$reauth_position = strpos(
+    $tokens_action,
+    "reauthenticate_user(\$db, \$user_id, \$current_password, 'api_token_create'"
+);
+$create_position = strpos($tokens_action, 'api_token_create($db, $user_id');
+api_assert(
+    $reauth_position !== false
+        && $create_position !== false
+        && $reauth_position < $create_position,
+    'creating a token requires password and MFA confirmation before minting it'
+);
+
+echo "API contract regression passed: token format, scopes, bearer auth, v1 offset and v2 cursor routes.\n";

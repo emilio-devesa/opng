@@ -202,6 +202,18 @@ Using the disposable API fixture:
   99 updates in the 100-request run). That is the limiter's own storage and is
   outside P04.
 
+### P05 — API v2 cursor pagination
+
+`/api/v2/entries` keeps the v1 `date DESC, id DESC` ordering but replaces
+`OFFSET` with the same opaque `(date, id)` cursor used by the web listing. The
+production query is built by `api_v2_listing_query()` and fetches one extra row
+to return `meta.next_cursor`; `/api/v1/` keeps offset for compatibility.
+
+`tests/performance_query_plan_test.php` `EXPLAIN`s that query on the synthetic
+dataset and requires a date index without a filesort. No new deep-page timing
+was recorded for v1.4.0; the query plan is the regression gate. Run it against a
+disposable database with the opt-in flags from "How to run it".
+
 ## Non-benchmark findings
 
 - **PERF-11** is a correctness fix (cache invalidation on registration), not a

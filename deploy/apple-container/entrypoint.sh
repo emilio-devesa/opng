@@ -27,23 +27,24 @@ fail() {
 php -r 'require "src/includes/mfa.php"; exit(mfa_key() === null ? 1 : 0);' \
     || fail "Set OPNG_MFA_KEY to a persistent base64-encoded 32-byte key. For existing MFA accounts use their original key."
 
+# The image runs as www-data (USER in the Containerfile). Starting as root
+# would make the runtime stdout/stderr FIFOs root-owned, and Nginx/PHP-FPM
+# could not reopen /dev/stdout and /dev/stderr after supervisor starts.
+if [ "$(id -u)" = "0" ]; then
+    fail "run this image as www-data; do not override USER with --user root"
+fi
+
 # The root filesystem is expected to be read-only. These paths must be tmpfs
 # mounts; create them if the container is running with a writable rootfs for
 # local debugging, and fail early with an actionable message otherwise.
-for directory in /tmp /run /run/nginx /var/lib/nginx /var/lib/php/sessions \
+for directory in /tmp /run /run/nginx /var/lib/nginx /var/lib/nginx/logs /var/lib/php/sessions \
     /tmp/client_temp /tmp/proxy_temp /tmp/fastcgi_temp /tmp/uwsgi_temp /tmp/scgi_temp; do
     mkdir -p "$directory" 2>/dev/null || fail "cannot create ${directory}; mount it as tmpfs or run without --read-only"
 done
 
-if [ "$(id -u)" = "0" ]; then
-    # Only tmpfs paths are rewritten at runtime; /var/www/opng is already owned
-    # by www-data in the image and may be on a read-only root filesystem.
-    chown -R www-data:www-data \
-        /var/lib/nginx \
-        /var/lib/php/sessions \
-        /tmp/client_temp /tmp/proxy_temp /tmp/fastcgi_temp /tmp/uwsgi_temp /tmp/scgi_temp \
-        /run/nginx
-fi
+touch /run/.opng-write-check 2>/dev/null \
+    || fail "/run is not writable; mount it as tmpfs"
+rm -f /run/.opng-write-check
 
 touch /var/lib/php/sessions/.opng-write-check 2>/dev/null \
     || fail "/var/lib/php/sessions is not writable; mount a tmpfs there"
@@ -94,5 +95,5 @@ fi
 unset OPNG_ADMIN_USERNAME OPNG_ADMIN_EMAIL OPNG_ADMIN_PASSWORD 2>/dev/null || true
 unset OPNG_INSTALL_DB_HOST OPNG_INSTALL_DB_PORT OPNG_INSTALL_DB_NAME OPNG_INSTALL_DB_USER OPNG_INSTALL_DB_PASS
 
-log "starting supervisord (Nginx on 8080, PHP-FPM on 127.0.0.1:9000)"
+log "starting supervisord as www-data (Nginx on 8080, PHP-FPM on 127.0.0.1:9000)"
 exec supervisord -n -c /etc/supervisord.conf

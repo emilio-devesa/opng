@@ -43,6 +43,9 @@ $base = [
     'install_creds' => false,
     'https' => true,
     'hash_key' => base64_encode(str_repeat('h', 32)),
+    'public_url' => 'https://paste.example.com',
+    'reset_available' => false,
+    'strict' => false,
 ];
 
 $results = opng_doctor_checks($base);
@@ -51,7 +54,7 @@ expect_doctor(
     $summary[OPNG_DOCTOR_FAIL] === 0
         && $summary[OPNG_DOCTOR_WARN] === 0
         && $summary[OPNG_DOCTOR_SKIP] === 0
-        && count($results) === 13,
+        && count($results) === 14,
     'a healthy production context passes every check',
     $failures
 );
@@ -70,6 +73,7 @@ expect_doctor(
         && ($by_id['dev_reset'] ?? null) === OPNG_DOCTOR_OK
         && ($by_id['install_credentials'] ?? null) === OPNG_DOCTOR_OK
         && ($by_id['https'] ?? null) === OPNG_DOCTOR_OK
+        && ($by_id['public_url'] ?? null) === OPNG_DOCTOR_OK
         && ($by_id['mail_transport'] ?? null) === OPNG_DOCTOR_OK
         && ($by_id['mfa_key'] ?? null) === OPNG_DOCTOR_OK
         && ($by_id['hash_key'] ?? null) === OPNG_DOCTOR_OK
@@ -118,6 +122,26 @@ $cases = [
         array_replace($base, ['hash_key' => 'too-short']),
         'hash_key',
         OPNG_DOCTOR_FAIL,
+    ],
+    'a missing hashing key fails in strict mode' => [
+        array_replace($base, ['hash_key' => null, 'strict' => true]),
+        'hash_key',
+        OPNG_DOCTOR_FAIL,
+    ],
+    'recovery mail without a public URL fails' => [
+        array_replace($base, ['public_url' => null, 'reset_available' => true]),
+        'public_url',
+        OPNG_DOCTOR_FAIL,
+    ],
+    'an invalid public URL with recovery mail fails' => [
+        array_replace($base, ['public_url' => 'ftp://paste.example.com', 'reset_available' => true]),
+        'public_url',
+        OPNG_DOCTOR_FAIL,
+    ],
+    'a missing public URL without recovery mail is skipped' => [
+        array_replace($base, ['public_url' => null, 'reset_available' => false]),
+        'public_url',
+        OPNG_DOCTOR_SKIP,
     ],
     'a pending migration fails' => [
         array_replace($base, [
@@ -276,6 +300,7 @@ expect_doctor(
         && str_contains($tool, 'opng_doctor_checks(')
         && str_contains($tool, '--strict')
         && str_contains($tool, "\$options['json'] = true")
+        && str_contains($tool, "'strict' => \$options['strict']")
         && str_contains($tool, 'OPNG_PUBLIC_URL'),
     'tools/doctor.php is CLI-only and supports text, JSON and strict modes',
     $failures

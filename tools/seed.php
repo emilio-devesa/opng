@@ -559,7 +559,7 @@ for ($i = 0; $i < 60; $i++) {
     $snippet_list = $snippets[$language];
     $text = $snippet_list[$i % count($snippet_list)];
 
-    // ~20% invitados, ~10% admins, resto usuarios normales
+    // ~20% guests, ~10% admins, the rest regular users
     if ($i % 5 === 0) {
         $user_id = null;
     } elseif ($i % 7 === 0) {
@@ -582,7 +582,7 @@ for ($i = 0; $i < 60; $i++) {
 }
 
 // ---------------------------------------------------------------------------
-// 12 respuestas (RE:) a algunos pastes base
+// 12 replies (RE:) to some base pastes
 // ---------------------------------------------------------------------------
 $reply_texts = [
     "Gracias, me sirvio tal cual. Solo tuve que cambiar la ruta del directorio.",
@@ -667,7 +667,7 @@ if (!global_quota_recount($db) || !user_quota_recount($db)) {
 }
 
 // ---------------------------------------------------------------------------
-// Resumen
+// Summary
 // ---------------------------------------------------------------------------
 $total_entries = $db->query("SELECT COUNT(*) c FROM entries")->fetch_assoc()['c'];
 $total_users   = $db->query("SELECT COUNT(*) c FROM users")->fetch_assoc()['c'];

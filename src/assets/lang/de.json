@@ -133,7 +133,7 @@
     "admin_view_instructions": "Anleitung anzeigen",
     "admin_entry_delete_help": "Lösche einen Eintrag anhand seiner ID. Du benötigst dein aktuelles Passwort.",
     "admin_seed_password_warning": "Alle erzeugten Konten verwenden das bekannte Entwicklungspasswort Password123!. Verwende Testkonten oder dieses Passwort niemals in Produktion und lösche die Testkonten nach dem Test.",
-    "admin_backup_warning": "Die Sicherung enthält Passwort-Hashes und Rücksetz-Tokens. Bewahre sie sicher auf. Beim Import werden Tabellen in der ausgewählten Datenbank ersetzt.",
+    "admin_backup_warning": "Die Sicherung enthält Passwort-Hashes. Rücksetz-Tokens werden als NULL exportiert und müssen neu ausgestellt werden. Bewahre sie sicher auf. Beim Import werden Tabellen in der ausgewählten Datenbank ersetzt.",
     "admin_user_confirm_action": "Bestätige diese Benutzerverwaltung. Das Löschen eines Kontos und gegebenenfalls seiner Pastes ist unwiderruflich.",
     "admin_delete_database_warning": "Dieser Vorgang ist manuell und unwiderruflich.",
     "admin_delete_database_reason": "Die Webanwendung darf ihre Datenbank absichtlich nicht löschen. Verwende stattdessen MAMPs Datenbankverwaltung und erteile dem Laufzeitkonto keine DROP-Rechte.",

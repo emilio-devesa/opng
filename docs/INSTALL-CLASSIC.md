@@ -81,10 +81,12 @@ $mysql_dbname   = 'opng';
 
 Use a non-empty password. Never reuse the development/MAMP example values.
 Optional settings are documented at the top of `src/config.example.php`:
-`OPNG_FORCE_HTTPS`, `OPNG_PUBLIC_URL`, `OPNG_TRUSTED_PROXIES`,
-`OPNG_STORAGE_QUOTA_BYTES`, `OPNG_DB_CONNECT_TIMEOUT`,
+`OPNG_FORCE_HTTPS`, `OPNG_PUBLIC_URL`, `OPNG_TRUSTED_HOSTS`,
+`OPNG_TRUSTED_PROXIES`, `OPNG_STORAGE_QUOTA_BYTES`, `OPNG_DB_CONNECT_TIMEOUT`,
 `OPNG_DB_READ_TIMEOUT`, `OPNG_BACKUP_MAX_SECONDS` and
-`OPNG_BACKUP_MAX_BYTES`.
+`OPNG_BACKUP_MAX_BYTES`. `OPNG_PUBLIC_URL` is required for password-reset
+delivery and must match the request Host (or an exact `OPNG_TRUSTED_HOSTS`
+entry).
 
 ## 4. Install the schema (CLI, recommended)
 
@@ -100,7 +102,8 @@ php tools/install.php
 
 The target database must already exist; the installer deliberately does not
 create or drop databases. It prints the applied migration versions and ends
-with `schema version 0006_entry_author_label`. If the host runs MySQL 8.4 or newer
+with the latest recorded migration version (currently
+`0010_users_reset_token_index`). If the host runs MySQL 8.4 or newer
 and the legacy table names differ only by case, resolve them before running
 the installer; it aborts rather than deleting ambiguous data.
 
@@ -141,8 +144,9 @@ OPNG_PUBLIC_URL=https://paste.example.com php tools/doctor.php
 
 It checks the configuration file, the runtime password, database connection,
 schema version, `display_errors`, development reset mode, leftover migration
-credentials and HTTPS. Fix every `FAIL` and review the `WARN` entries before
-opening the site.
+credentials, HTTPS, the public URL and recovery mail. Fix every `FAIL` and
+review the `WARN` entries before opening the site. With `--strict`, a missing
+`OPNG_HASH_KEY` is also a failure.
 
 ## 7. Web server and PHP
 
@@ -150,7 +154,8 @@ opening the site.
   `src/.htaccess` if the panel does not preserve the packaged one.
 - Nginx: use `deploy/nginx/opng.conf` and keep the document root at `src/`.
 - PHP: load `deploy/php/opng.ini` (OPcache, `display_errors=Off`, logging on,
-  `post_max_size=4M`). Restart PHP-FPM after changing OPcache settings.
+  `max_execution_time=60`, `post_max_size=4M`). Restart PHP-FPM after changing
+  OPcache settings.
 - Keep the `tools/` and `database/` directories outside the document root.
 
 If the host terminates TLS in a proxy, set `OPNG_FORCE_HTTPS=1` so session
