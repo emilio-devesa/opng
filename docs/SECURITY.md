@@ -73,7 +73,8 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
 ### PHP
 
 - `display_errors=Off`, `log_errors=On`, `expose_php=Off`.
-- Load `deploy/php/opng.ini` (OPcache, realpath cache, `post_max_size=4M`).
+- Load `deploy/php/opng.ini` (OPcache, realpath cache, `max_execution_time=60`,
+  `post_max_size=4M`). The backup endpoint raises its own limit.
 - `session.use_strict_mode=1`, `session.cookie_httponly=1` in the pool.
 - Restart PHP-FPM after deploying code when `opcache.validate_timestamps=0`.
 - Keep PHP and extensions patched. PHP 8.2+ is required.
@@ -182,8 +183,11 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
 
 - Run the application image read-only (`--read-only`) with tmpfs for `/tmp`,
   `/run`, `/var/lib/nginx` and `/var/lib/php/sessions`.
-- The entrypoint prepares those tmpfs paths as root and then drops to `www-data`
-  with `su-exec`, so supervisord, Nginx and PHP-FPM run unprivileged.
+- The image sets `USER www-data`, and the entrypoint rejects root, so
+  supervisord, Nginx and PHP-FPM run unprivileged. The runtime stdout/stderr
+  FIFOs stay owned by `www-data` and `container logs` keeps working. The
+  root-owned `opng-backups` volume is handed to `www-data` by `start.sh` before
+  the app mounts it.
 - Publish only `127.0.0.1:8080` unless a TLS reverse proxy is in front.
 - Pin images by digest, scan them (Trivy/Grype), keep the SBOM and rebuild
   promptly for base-image fixes.

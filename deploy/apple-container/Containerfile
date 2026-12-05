@@ -15,7 +15,6 @@ FROM php:8.3-fpm-alpine AS app
 RUN apk add --no-cache \
         nginx \
         supervisor \
-        su-exec \
         curl \
         mariadb-client \
         tzdata \
@@ -60,8 +59,14 @@ RUN rm -f /usr/local/etc/php-fpm.d/www.conf \
     && cp /var/www/opng/src/config.example.php /var/www/opng/src/config.php \
     && chmod 0755 /usr/local/bin/entrypoint.sh /usr/local/bin/healthcheck.sh \
     && chmod 0600 /var/www/opng/src/config.php \
-    && mkdir -p /run/nginx /var/lib/nginx /var/lib/php/sessions /backups \
+    && mkdir -p /run/nginx /var/lib/nginx/logs /var/lib/php/sessions /backups \
     && chown -R www-data:www-data /var/www/opng /var/lib/php/sessions /var/lib/nginx /backups
+
+# Run the entrypoint and every service as www-data. Apple Container creates the
+# runtime stdout/stderr FIFOs for this user, so Nginx and PHP-FPM can reopen
+# /dev/stdout and /dev/stderr. The root filesystem stays read-only and the
+# entrypoint rejects root so the FIFOs cannot become root-owned.
+USER www-data
 
 EXPOSE 8080
 

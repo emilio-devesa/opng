@@ -142,6 +142,7 @@ if (!is_string($php_ini)) {
         'opcache.validate_timestamps = 0',
         'realpath_cache_size',
         'display_errors = Off',
+        'max_execution_time = 60',
         'post_max_size = 4M',
     ], $failures);
 }

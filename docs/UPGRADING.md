@@ -166,13 +166,26 @@ Configure the Phase 13 services before enabling them:
   keep audit and rate-limit identifiers keyed with HMAC-SHA-256.
 - Web requests force `display_errors=0` at runtime even when the host does not
   load `deploy/php/opng.ini`. CLI tools keep their configured value.
+- `deploy/php/opng.ini` now sets `max_execution_time=60` so slow requests have a
+  bounded ceiling; the backup endpoint still raises its own limit with
+  `set_time_limit()`. Copy the new file or add the value to the FPM pool, then
+  reload PHP-FPM.
 - Creating an API token now asks for the current password and, when enrolled,
   an MFA code, matching revocation. Existing tokens keep working; no data
   migration is required.
 - Protected-thread unlock attempts are now limited per thread root and client
   IP instead of per entry, so every reply shares one budget.
-- The Apple Container entrypoint prepares the tmpfs paths as root and then drops
-  to `www-data` with `su-exec`; supervisord, Nginx and PHP-FPM run unprivileged.
+- The Apple Container image now runs as `www-data` from the start (`USER` in the
+  Containerfile); the entrypoint rejects root. Supervisord, Nginx and PHP-FPM
+  run unprivileged, and the runtime stdout/stderr FIFOs stay writable. Do not
+  override the image user with `--user root` for the application container;
+  `start.sh` uses a one-shot root helper only to hand the backup volume to
+  `www-data`. Keep the read-only rootfs and the tmpfs mounts documented in
+  `docs/APPLE-CONTAINER.md`.
+- The first `start.sh` after upgrading re-owns the existing `opng-backups`
+  volume for `www-data`, so `backup.sh` keeps working. Dumps created by 1.3.0
+  are normally world-readable (0644) and remain usable; copy them off the host
+  before upgrading as usual.
 - The read-only API now also exposes the same routes under `/api/v2/`. v2
   replaces `offset` with opaque cursor pagination (`?cursor=` and
   `meta.next_cursor`) and rejects `offset`; `/api/v1/` keeps its offset

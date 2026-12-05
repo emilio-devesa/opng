@@ -100,8 +100,9 @@ The script:
    3306 is **not** published to the host.
 4. Builds `opng-app:1.3.0` from `deploy/apple-container/Containerfile` when it
    is missing or `--build` is given.
-5. Runs any requested migration with `--rm`, then starts the app with `--read-only` and tmpfs for `/tmp`, `/run`,
-   `/var/lib/nginx` and `/var/lib/php/sessions`, publishing only
+5. Runs any requested migration with `--rm`, hands `opng-backups` to
+   `www-data`, then starts the app with `--read-only` and tmpfs for `/tmp`,
+   `/run`, `/var/lib/nginx` and `/var/lib/php/sessions`, publishing only
    `127.0.0.1:8080`.
 6. Waits up to 60 seconds for `/healthz.php`.
 
@@ -172,7 +173,11 @@ unless `--allow-argv-password` is explicit.
 ```
 
 Backups are written to the `opng-backups` volume at `/backups`, with a
-`.sha256` sidecar. Copy them off the host regularly:
+`.sha256` sidecar. `start.sh` hands the root-owned volume to `www-data` before
+the app mounts it, because the image itself runs unprivileged (ROB-23). A
+volume cannot be mounted by two running containers at once, so `backup.sh` and
+`restore.sh` operate on the running app instead of starting another container
+that mounts it. Copy backups off the host regularly:
 
 ```bash
 umask 077
@@ -237,8 +242,10 @@ Rollback:
 - Default publish is loopback only. For public access put Caddy/Nginx with TLS
   in front and set `OPNG_FORCE_HTTPS=1` plus `OPNG_PUBLIC_URL`.
 - Keep the image root filesystem read-only and the tmpfs mounts in place.
-- The entrypoint prepares the tmpfs paths as root and then drops to `www-data`
-  with `su-exec`; supervisord, Nginx and PHP-FPM run unprivileged.
+- The image runs as `www-data` (`USER` in the Containerfile); the entrypoint
+  rejects root so the runtime stdout/stderr FIFOs stay writable. Supervisord,
+  Nginx and PHP-FPM run unprivileged. The only root helper is the one-shot
+  `chown` of `opng-backups` in `start.sh`, which does not run the entrypoint.
 - `MARIADB_ROOT_PASSWORD` is only used to initialize the database; the app
   container never receives it.
 - Pin images by digest for reproducible deployments once the release digest is

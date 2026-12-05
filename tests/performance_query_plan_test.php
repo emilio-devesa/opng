@@ -256,6 +256,19 @@ try {
 
     // Admin user ordering and prefix searches must use the new users indexes.
     $db->query('ANALYZE TABLE users');
+
+    // Password-reset lookups filter by the opaque token (PERF-18). The
+    // dedicated index must serve the equality and let the expiry filter run
+    // on the matched row instead of scanning every account.
+    $reset_plan = $db->query(
+        "EXPLAIN SELECT id FROM users
+         WHERE reset_token = 'runtime-perf-no-such-token'
+           AND reset_token_expires > NOW()"
+    )->fetch_assoc();
+    if (($reset_plan['key'] ?? null) !== 'idx_users_reset_token') {
+        throw new RuntimeException('Password-reset lookup did not use idx_users_reset_token.');
+    }
+
     $user_order_plan = $db->query(
         'EXPLAIN SELECT id, username, created_at, role FROM users
          ORDER BY created_at DESC, id DESC LIMIT 21'
@@ -284,7 +297,7 @@ try {
         throw new RuntimeException('A username prefix search did not use the unique index.');
     }
 
-    echo "PASS: FULLTEXT, cursor-listing (including author and API v2), production history, counter, and admin user query plans use their indexes on synthetic rows\n";
+    echo "PASS: FULLTEXT, cursor-listing (including author and API v2), production history, counter, password-reset, and admin user query plans use their indexes on synthetic rows\n";
 } finally {
     if ($transaction_started) {
         $db->rollback();

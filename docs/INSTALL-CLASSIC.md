@@ -154,7 +154,8 @@ review the `WARN` entries before opening the site. With `--strict`, a missing
   `src/.htaccess` if the panel does not preserve the packaged one.
 - Nginx: use `deploy/nginx/opng.conf` and keep the document root at `src/`.
 - PHP: load `deploy/php/opng.ini` (OPcache, `display_errors=Off`, logging on,
-  `post_max_size=4M`). Restart PHP-FPM after changing OPcache settings.
+  `max_execution_time=60`, `post_max_size=4M`). Restart PHP-FPM after changing
+  OPcache settings.
 - Keep the `tools/` and `database/` directories outside the document root.
 
 If the host terminates TLS in a proxy, set `OPNG_FORCE_HTTPS=1` so session
