@@ -1,7 +1,7 @@
 # Open Pastebin NG - Changelog
 ============================
 
-## Version 1.4.0 (unreleased)
+## Version 1.4.0 (2026-12-05)
 
 ### Maintenance and hardening
 - Password-reset links are now built only from `OPNG_PUBLIC_URL`; the request Host must match it or an exact `OPNG_TRUSTED_HOSTS` entry, closing Host-header injection. Recovery mail is disabled when the URL is missing.
