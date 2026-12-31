@@ -29,6 +29,13 @@ Open an issue describing the problem or use case, the proposed behavior, and any
 
 Never commit `src/config.php`, credentials, production data, or other secrets. The repository intentionally ignores the local config file.
 
+## License of contributions
+
+OPNG is distributed under the GNU General Public License, version 2 or later (`GPL-2.0-or-later`). By sending a contribution you agree to release it under that license, and you confirm that you have the right to do so. You keep your copyright.
+
+- Start each new code file with the comment `SPDX-License-Identifier: GPL-2.0-or-later`, like the existing ones. `tests/release_contract_test.php` checks it.
+- If you include code, images or text by somebody else, say where they come from and under which license, and add them to [`NOTICE`](NOTICE). The license must be compatible with GPL version 2 or later.
+
 ## Communication
 
 - Use GitHub issues for reproducible bugs and improvement proposals, and pull request discussions for implementation and review.

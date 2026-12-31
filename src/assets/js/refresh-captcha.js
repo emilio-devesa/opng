@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Controls of the shared CAPTCHA field (includes/captcha.php).
 (function () {
     "use strict";

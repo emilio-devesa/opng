@@ -1,4 +1,6 @@
 <?php
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 /**
  * Run or verify an off-host backup for Open Pastebin NG (10.7).
  *

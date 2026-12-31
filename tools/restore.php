@@ -1,4 +1,6 @@
 <?php
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 /**
  * Restore a portable SQL dump into the configured database (F2/F3).
  *

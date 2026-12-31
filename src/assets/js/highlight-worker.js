@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Syntax-highlighting worker (10.8).
 //
 // Pastes are highlighted off the main thread. The worker loads highlight.js with

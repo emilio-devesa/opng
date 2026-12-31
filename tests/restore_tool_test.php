@@ -1,4 +1,6 @@
 <?php
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 /**
  * End-to-end regression test for the CLI tools: backup, restore, migrate,
  * install, seed, first administrator and legacy replies (SEC-42, SEC-43, SEC-44,

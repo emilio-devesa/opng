@@ -1,4 +1,5 @@
 <?php
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 require_once __DIR__ . '/../bootstrap.php';
 // Paste deletion (soft delete). The whole thread moves to the trash (10.3).

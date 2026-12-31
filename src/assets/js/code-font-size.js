@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Code font-size control (UX-10).
 // Applies one of three CSS classes to <html> and remembers the choice in
 // localStorage. The classes are static so the strict CSP never needs an inline

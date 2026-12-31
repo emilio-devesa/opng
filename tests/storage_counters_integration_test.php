@@ -1,4 +1,6 @@
 <?php
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 /**
  * Denormalized storage-counter integration test (PERF-10/PERF-17).
  *

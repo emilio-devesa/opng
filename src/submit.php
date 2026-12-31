@@ -1,4 +1,5 @@
 <?php
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 require_once __DIR__ . '/bootstrap.php';
 // Handles the create/reply POST. Refactor: centralized session/CSRF/rules.

@@ -1,4 +1,5 @@
 <?php
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 require __DIR__ . '/../src/includes/paste_validation.php';
 require __DIR__ . '/../src/includes/password_validation.php';

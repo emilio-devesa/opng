@@ -100,7 +100,7 @@ The script:
 2. Creates the `opng-db-data` and `opng-backups` volumes (20 GB each).
 3. Starts `mariadb:11` with the database from the environment file. Port
    3306 is **not** published to the host.
-4. Builds `opng-app:1.5.0` from `deploy/apple-container/Containerfile` when it
+4. Builds `opng-app:1.5.1` from `deploy/apple-container/Containerfile` when it
    is missing or `--build` is given.
 5. Runs any requested migration with `--rm`, hands `opng-backups` to
    `www-data`, then starts the app with `--read-only` and tmpfs for `/tmp`,
@@ -278,42 +278,71 @@ CI builds `linux/arm64` and `linux/amd64` with Buildx and publishes the
 multi-architecture manifest to GHCR on tags:
 
 ```bash
-container image pull ghcr.io/OWNER/opng:1.5.0
+container image pull ghcr.io/OWNER/opng:1.5.1
 ```
 
 Every release also attaches two portable archives plus their checksums:
 
 | Asset | Format | Load with |
 | --- | --- | --- |
-| `opng-app-1.5.0-arm64.tar` | OCI archive (`linux/arm64`) | `container image load` |
-| `opng-app-1.5.0-amd64-docker.tar` | Docker archive (`linux/amd64`) | `docker load` |
+| `opng-app-1.5.1-arm64.tar` | OCI archive (`linux/arm64`) | `container image load` |
+| `opng-app-1.5.1-amd64-docker.tar` | Docker archive (`linux/amd64`) | `docker load` |
 | `SHA256SUMS-containers` | SHA-256 checksums | `sha256sum -c` |
 
 Apple Container on Apple silicon:
 
 ```bash
-curl -LO https://github.com/OWNER/opng/releases/download/v1.5.0/opng-app-1.5.0-arm64.tar
-curl -LO https://github.com/OWNER/opng/releases/download/v1.5.0/SHA256SUMS-containers
+curl -LO https://github.com/OWNER/opng/releases/download/v1.5.1/opng-app-1.5.1-arm64.tar
+curl -LO https://github.com/OWNER/opng/releases/download/v1.5.1/SHA256SUMS-containers
 grep arm64 SHA256SUMS-containers | shasum -a 256 -c -
-container image load --input opng-app-1.5.0-arm64.tar
+container image load --input opng-app-1.5.1-arm64.tar
 ```
 
 Docker on x86-64:
 
 ```bash
 grep amd64 SHA256SUMS-containers | sha256sum -c -
-docker load --input opng-app-1.5.0-amd64-docker.tar
-docker tag ghcr.io/OWNER/opng:1.5.0 opng-app:1.5.0
+docker load --input opng-app-1.5.1-amd64-docker.tar
+docker tag ghcr.io/OWNER/opng:1.5.1 opng-app:1.5.1
 ```
 
 You can also create an OCI archive locally from a published image:
 
 ```bash
-container image save ghcr.io/OWNER/opng:1.5.0 opng-app-1.5.0-arm64.tar
+container image save ghcr.io/OWNER/opng:1.5.1 opng-app-1.5.1-arm64.tar
 ```
 
 The container workflow produces BuildKit SBOM/provenance attestations for the
 registry manifest; the portable archives are intended for offline installs.
+
+### Licenses and source code
+
+OPNG is in the image as source code, in `/var/www/opng`, with its `LICENSE` and
+`NOTICE`. PHP and the Alpine packages are separate programs with their own
+licenses. Some of them, such as BusyBox, `apk-tools` and the MariaDB client, are
+under the GPL, so whoever redistributes the image must also give access to
+their source code.
+
+List each package with its version, license, source package and the commit of
+the recipe that Alpine used to build it:
+
+```bash
+container run --rm --entrypoint awk ghcr.io/OWNER/opng:1.5.1 -F: \
+  '/^[PVLoc]:/ { v[$1] = substr($0, 3) } /^$/ { print v["P"], v["V"], "|", v["L"], "|", v["o"], v["c"]; split("", v) }' \
+  /lib/apk/db/installed
+```
+
+With those values:
+
+- **Recipe and patches:** `https://gitlab.alpinelinux.org/alpine/aports/-/tree/COMMIT/main/SOURCE_PACKAGE`
+  (some packages are in `community` instead of `main`).
+- **Original source code:** the `source=` line of that recipe, which Alpine also
+  keeps in `https://distfiles.alpinelinux.org/distfiles/`.
+- **PHP:** its source code is in the image, in `/usr/src/php.tar.xz`. The
+  [recipe](https://github.com/docker-library/php) is the one of the official
+  PHP image.
+
+The SBOM attached to the registry image has the same list of packages.
 
 ## 9. Troubleshooting
 

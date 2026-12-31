@@ -1,4 +1,5 @@
 <?php
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 // Buffer the PASS messages so a second session can still change its cookie
 // parameters; otherwise the first echo would mark the headers as sent.

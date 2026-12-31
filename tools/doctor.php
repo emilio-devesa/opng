@@ -1,4 +1,6 @@
 <?php
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 /**
  * Startup configuration doctor for Open Pastebin NG (SEC-17).
  *

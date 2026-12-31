@@ -1,0 +1,63 @@
+Open Pastebin NG (OPNG)
+
+Copyright (C) 2004 Ville Särkkälä (Open Pastebin)
+Copyright (C) 2014 Joshua Thomas, also known as bigbrother (OpenPaste)
+Copyright (C) 2010-2026 Emilio Devesa and the OPNG contributors
+
+This program is free software; you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation; either version 2 of the License, or (at your option) any later
+version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See the GNU General Public License in the file LICENSE for
+more details.
+
+SPDX-License-Identifier: GPL-2.0-or-later
+
+This notice covers every file of the project except the libraries below.
+
+
+Origin
+------
+
+OPNG is a modified version of Open Pastebin 0.2, by Ville Särkkälä, and includes
+the changes of OpenPaste 0.3, by Joshua Thomas. Both were released under the GNU
+General Public License, "Version 2, June 1991 - or later":
+
+  https://sourceforge.net/projects/openpastebin/
+  https://github.com/Josh-A-T/OpenPaste
+
+CHANGELOG.md lists the changes of each version with its date, and the Git
+history has each one of them:
+
+  https://github.com/emilio-devesa/opng
+
+
+Bundled libraries
+-----------------
+
+The files in src/assets/vendor/ are minified builds. tools/build_vendor.sh, in
+the repository above, makes them again from these packages, which contain their
+source code:
+
+  highlight.min.js: Highlight.js 11.12.0
+    Copyright (c) 2006, Ivan Sagalaev
+    BSD 3-Clause License, in src/assets/vendor/HIGHLIGHT-LICENSE.txt
+    https://github.com/highlightjs/highlight.js
+    https://registry.npmjs.org/highlight.js/-/highlight.js-11.12.0.tgz
+
+  qrcode-generator.min.js: qrcode-generator 2.0.4
+    Copyright (c) 2009 Kazuhiko Arase
+    MIT License, in src/assets/vendor/qrcode-generator.LICENSE
+    https://github.com/kazuhikoarase/qrcode-generator
+    https://registry.npmjs.org/qrcode-generator/-/qrcode-generator-2.0.4.tgz
+
+
+Container image
+---------------
+
+The container image also contains PHP and Alpine Linux packages, which are
+separate programs with their own licenses. docs/APPLE-CONTAINER.md, in the
+repository above, explains how to list them and where their source code is.

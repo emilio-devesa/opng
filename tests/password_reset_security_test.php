@@ -1,4 +1,5 @@
 <?php
+// SPDX-License-Identifier: GPL-2.0-or-later
 require __DIR__ . '/../src/includes/password_reset.php';
 
 if (in_array($argv[1] ?? '', ['--route=request', '--route=reset'], true)) {

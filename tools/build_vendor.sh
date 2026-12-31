@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Rebuild the bundled browser libraries from their npm packages (HYG-21).
 #
 # Usage (from any directory):

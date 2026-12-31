@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Offline phase-0 triage. Run from the audit checkout, not the installed tree.
 # Exit 0: selected files match; 1: different/missing; 2: invalid invocation.
 set -eu

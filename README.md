@@ -3,11 +3,11 @@
 **Open Pastebin NG** is an easy-to-use utility for sharing text and code through the web. It supports plain text as well as syntax highlighting for **PHP, Ruby, Bash, Python, Pascal, Java, C and C++**. See the feature list below for more details.
 
 This project is based on **[Open Pastebin](http://sourceforge.net/projects/openpastebin/)**. All you need is a **web server with PHP and MySQL**.
-Open Pastebin NG is **free software** released under the **[GNU GPL license](LICENSE)**.
+Open Pastebin NG is **free software** released under the **[GNU General Public License, version 2 or later](LICENSE)**.
 
-⚠️ **Open Pastebin NG v1.5.0 is the current stable release.** Back up your database and review [`docs/UPGRADING.md`](docs/UPGRADING.md) before upgrading from an earlier version.
+⚠️ **Open Pastebin NG v1.5.1 is the current stable release.** Back up your database and review [`docs/UPGRADING.md`](docs/UPGRADING.md) before upgrading from an earlier version.
 
-**Current version:** `1.5.0` (see [`src/includes/version.php`](src/includes/version.php) and [`CHANGELOG.md`](CHANGELOG.md)).
+**Current version:** `1.5.1` (see [`src/includes/version.php`](src/includes/version.php) and [`CHANGELOG.md`](CHANGELOG.md)).
 
 **Project website:** <https://emilio-devesa.github.io/opng/>
 
@@ -383,7 +383,7 @@ Your feedback is highly appreciated!
 ---
 
 ## 📜 License
-Released under the [GNU General Public License, version 2 or later](LICENSE).
+Released under the [GNU General Public License, version 2 or later](LICENSE) (`GPL-2.0-or-later`). [`NOTICE`](NOTICE) names the copyright holders and the bundled libraries.
 
 You are free to use, modify, and distribute this software under the terms of the GPL. It comes without any warranty, to the extent permitted by applicable law: see sections 11 and 12 of the license.
 
@@ -392,3 +392,5 @@ You are free to use, modify, and distribute this software under the terms of the
 ## 🛠️ Credits & Acknowledgments
 This project is based on **Open Pastebin**, originally developed by:
 **Ville Särkkälä** - villeveikko@users.sourceforge.net
+
+It also includes the changes of **[OpenPaste](https://github.com/Josh-A-T/OpenPaste)**, by **Joshua Thomas** (bigbrother): the index page, the replies, the topics and more highlighting languages.

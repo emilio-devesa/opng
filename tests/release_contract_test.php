@@ -1,4 +1,6 @@
 <?php
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 /**
  * Classic release contracts (F2).
  *
@@ -361,6 +363,35 @@ expect_release(
 
 // CI-05: a tag of a third-party action can be moved; a commit cannot.
 $unpinned = [];
+// Every first-party code file names its license; NOTICE covers the rest (DOC-07).
+$without_license = [];
+foreach (['src', 'tools', 'tests', 'deploy', 'database'] as $directory) {
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator("{$root}/{$directory}", FilesystemIterator::SKIP_DOTS)) as $file) {
+        $path = substr($file->getPathname(), strlen($root) + 1);
+        if (
+            preg_match('/\.(?:php|m?js|css|sh|py|sql)$|Containerfile$/', $path) === 1
+            && !in_array($path, ['src/config.php'], true)
+            && !str_starts_with($path, 'src/assets/vendor/')
+            && !str_starts_with($path, 'database/migrations/')
+            && !str_contains((string) file_get_contents($file->getPathname(), false, null, 0, 200), 'SPDX-License-Identifier: GPL-2.0-or-later')
+        ) {
+            $without_license[] = $path;
+        }
+    }
+}
+expect_release($without_license === [], 'every code file names its license: ' . implode(', ', $without_license), $failures);
+$notice = (string) file_get_contents($root . '/NOTICE');
+$vendor_build = (string) file_get_contents($root . '/tools/build_vendor.sh');
+foreach (['highlight.js' => 'Highlight.js', 'qrcode-generator' => 'qrcode-generator'] as $package => $name) {
+    expect_release(
+        preg_match('/' . preg_quote($package, '/') . '@([\d.]+)/', $vendor_build, $bundled) === 1
+        && str_contains($notice, "{$name} {$bundled[1]}")
+        && str_contains($notice, "{$package}-{$bundled[1]}.tgz"),
+        "NOTICE names the bundled version of {$package} and its source",
+        $failures
+    );
+}
+
 foreach (glob($root . '/.github/workflows/*.yml') ?: [] as $workflow_path) {
     $workflow_source = (string) file_get_contents($workflow_path);
     preg_match_all('/uses:\s*(\S+)/', $workflow_source, $uses);
@@ -538,7 +569,7 @@ expect_release(
     'the tarball contains the canonical schema',
     $failures
 );
-foreach (['README.md', 'CHANGELOG.md', 'LICENSE', 'SHA256SUMS', 'tools/install.php', 'docs/INSTALL-CLASSIC.md', 'deploy/apache/opng.conf', 'deploy/nginx/opng.conf'] as $required) {
+foreach (['README.md', 'CHANGELOG.md', 'LICENSE', 'NOTICE', 'SHA256SUMS', 'tools/install.php', 'docs/INSTALL-CLASSIC.md', 'deploy/apache/opng.conf', 'deploy/nginx/opng.conf'] as $required) {
     expect_release(
         is_string($zip_listing)
         && str_contains($zip_listing, 'opng-' . $version . '/' . $required),

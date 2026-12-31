@@ -1,4 +1,5 @@
 <?php
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 /**
  * Canonical error keys accepted by error.php and rendered by the shared

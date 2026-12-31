@@ -1,4 +1,6 @@
 <?php
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 /**
  * Refresh the admin dashboard cache ahead of its TTL (PERF-17).
  *

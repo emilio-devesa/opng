@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Live remaining-length meter for paste textareas.
 // Counts UTF-8 bytes (the server limit is expressed in bytes) and updates a
 // small progress bar below the textarea. It is intentionally independent from

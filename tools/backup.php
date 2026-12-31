@@ -1,4 +1,6 @@
 <?php
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 /**
  * Create a portable SQL backup for Open Pastebin NG (ROB-07).
  *

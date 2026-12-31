@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Language selector.
 // Wrapped in an IIFE: classic scripts share the global scope, and this file
 // and dark-mode.js used to declare `const basePath` twice, which raised

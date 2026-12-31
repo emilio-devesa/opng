@@ -1,4 +1,5 @@
 <?php
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 declare(strict_types=1);
 
@@ -10,5 +11,5 @@ declare(strict_types=1);
 // version is no longer duplicated in templates.
 
 if (!defined('OPNG_VERSION')) {
-    define('OPNG_VERSION', '1.5.0');
+    define('OPNG_VERSION', '1.5.1');
 }
