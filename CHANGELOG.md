@@ -1,6 +1,30 @@
 # Open Pastebin NG - Changelog
 ============================
 
+## Version 1.5.0 (unreleased)
+
+### Broken functions and recovery
+- **ROB-24:** guests can reply again. The reply form now shows the CAPTCHA that the server already required, in image and text form.
+- **ROB-25:** `tools/restore.php` and the container `restore.sh` read encrypted external copies (`.enc`, both `OPNGBK1` and `OPNGBK2`) with `OPNG_BACKUP_KEY`. The checksum covers the decrypted SQL.
+- **ROB-26:** *Purge expired threads now* works from the admin trash: the form asks for the confirmation, password and MFA code that the server required. The install guides schedule `tools/trash_purge.php`, and the doctor warns when trashed threads outlive their retention period.
+- **ROB-28:** `tools/restore.php` and `tools/migrate.php` accept the migration account through `OPNG_INSTALL_DB_*`, so they work with the recommended DML-only runtime account. Restore checks its privileges before touching any data.
+- **ROB-38:** the home page sends its security headers and request ID even when PHP output buffering is off.
+- **SEC-42:** `tools/backup.php` creates the dump readable only by its owner.
+- **SEC-43:** `tools/restore.php` always deletes its temporary credentials file, quotes special characters in the password, and never lets `~/.my.cnf` redirect the restore to another server.
+
+### Deployment
+- **ROB-38/OPS-04:** each web server profile is the only source of the security headers, so they are no longer duplicated, and a test compares the five copies. The Apache virtual host blocks internal files by itself, without `.htaccess`. Hidden-file rules allow `/.well-known/`, which certificate renewal needs.
+- **UX-24:** missing `.php` pages show the localized 404 document on Apache, Nginx and the container.
+- **PERF-20:** the container image compresses CSS, JavaScript, JSON and SVG.
+- **OPS-03:** `stop.sh`, `backup.sh` and `restore.sh` use the container names of `opng.env` and accept `--env FILE`; `start.sh` honours `OPNG_IMAGE` and quoted values from that file.
+- **DOC-03:** the upgrade guide no longer excludes the bundled libraries from the copy.
+
+### Continuous integration
+- **CI-03:** one pipeline publishes a version: tests, classic archives, container image and, only at the end, the GitHub Release with every file. `latest` never moves backwards. Run it again from a tag to rebuild that version; it replaces the manual *Release assets* workflow.
+- **CI-04:** CI builds and starts the image on `linux/amd64` and `linux/arm64`, and sends the same requests through Apache, Nginx and the container.
+- **CI-05:** external actions are pinned to a commit, only the publishing jobs get write permissions, and Dependabot proposes updates every month.
+- **HYG-18:** a new HTTP suite submits the forms exactly as visitors receive them.
+
 ## Version 1.4.0 (2026-12-05)
 
 ### Maintenance and hardening

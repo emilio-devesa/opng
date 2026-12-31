@@ -165,7 +165,7 @@ is explicit. `--if-empty` is idempotent and used by the entrypoint. Prefer
 `OPNG_ADMIN_PASSWORD` or the interactive prompt; `--password=` is rejected
 unless `--allow-argv-password` is explicit.
 
-## 5. Backups and restores
+## 5. Backups, restores and the trash purge
 
 ```bash
 ./deploy/apple-container/backup.sh
@@ -194,6 +194,10 @@ Allow enough host temporary space for the dump.
 ./deploy/apple-container/restore.sh ./before-upgrade.sql
 ```
 
+Encrypted external copies (`.enc`) are restored the same way, with the
+`OPNG_BACKUP_KEY` they were written with in the env file. The dump is decrypted
+in the same private directory, never in the container's memory-backed `/tmp`.
+
 The restore tool verifies the checksum, rejects dumps containing
 `CREATE DATABASE`/`USE` unless explicitly allowed, and asks you to type
 `RESTORE`. `--force` is for automation only. Test restores in a disposable
@@ -203,6 +207,13 @@ Suggested retention: daily backups for seven days, weekly for four weeks and
 monthly for three months, with at least one off-host copy. Schedule
 `backup.sh` with `launchd` or the host cron/CI you already operate; Apple
 Container has no built-in scheduler.
+
+Schedule the trash purge every day in the same way. Without it, deleted threads
+are never removed and keep using the storage quota:
+
+```bash
+container exec opng-app php tools/trash_purge.php
+```
 
 ## 6. Upgrade and rollback
 

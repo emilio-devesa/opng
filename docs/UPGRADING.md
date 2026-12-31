@@ -31,7 +31,6 @@ Preserve these items from the old installation:
 
 ```text
 src/config.php                  # your credentials and environment overrides
-src/assets/vendor/              # only if you replaced the bundled runtime
 any custom branding or extra assets you added
 ```
 
@@ -40,9 +39,13 @@ Then extract the new artifact and copy everything else:
 ```bash
 rsync -a --delete \
   --exclude 'src/config.php' \
-  --exclude 'src/assets/vendor/' \
   /extracted/opng-<version>/ /path/to/opng/
 ```
+
+`--delete` removes every file that the new version does not contain: add an
+`--exclude` for each of your own files, and run it first with `--dry-run
+--itemize-changes`. Do not exclude `src/assets/vendor/`: it holds the bundled
+libraries, which change between versions.
 
 Do not copy `src/config.example.php` over `src/config.php`. Keep `tools/` and
 `database/` outside the HTTP document root.
@@ -64,12 +67,14 @@ each one in `schema_migrations`. A lighter option, when the database already
 matches the v1.0 bootstrap, is:
 
 ```bash
+OPNG_INSTALL_DB_USER=opng_migrator \
+OPNG_INSTALL_DB_PASS='replace-migration-secret' \
 php tools/migrate.php
 ```
 
-`tools/migrate.php` only applies pending migrations and uses the runtime
-credentials in `src/config.php`, so those credentials need DDL for that run.
-Prefer `tools/install.php` with the dedicated migration account.
+`tools/migrate.php` only applies pending migrations. Without
+`OPNG_INSTALL_DB_USER` it uses the runtime credentials in `src/config.php`,
+which would need DDL privileges.
 
 Both commands are safe to rerun. A failed migration stops the command and is
 not recorded; fix the reported problem and resume.
@@ -191,6 +196,20 @@ Configure the Phase 13 services before enabling them:
   `meta.next_cursor`) and rejects `offset`; `/api/v1/` keeps its offset
   contract, so existing clients do not change. No data migration is required.
 
+### From 1.4.x to 1.5
+
+- `tools/restore.php` and `tools/migrate.php` now read the migration account from
+  `OPNG_INSTALL_DB_USER`/`OPNG_INSTALL_DB_PASS`, like the installer. With the
+  recommended DML-only runtime account they could not work before.
+- `tools/restore.php` reads encrypted external copies (`.enc`) when
+  `OPNG_BACKUP_KEY` holds the key they were written with.
+- Check that `php tools/trash_purge.php` runs every day: earlier versions of the
+  classic and container guides did not schedule it. The doctor now warns when
+  trashed threads outlive their retention period.
+- Copy the web server profile of `deploy/` that you use. Security headers are no
+  longer sent twice, the Apache virtual host blocks internal files by itself,
+  and hidden-file rules allow `/.well-known/` for certificate renewal.
+
 After any manual import, bulk insert or restore that bypassed the application,
 rebuild and verify the counters:
 
@@ -238,6 +257,8 @@ If the new version is not viable:
 3. Restore the SQL backup into the existing database or a fresh one:
 
    ```bash
+   OPNG_INSTALL_DB_USER=opng_migrator \
+   OPNG_INSTALL_DB_PASS='replace-migration-secret' \
    php tools/restore.php --file=/secure/backups/opng-before-upgrade.sql \
      --checksum=/secure/backups/opng-before-upgrade.sql.sha256
    ```

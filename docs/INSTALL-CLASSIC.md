@@ -144,8 +144,8 @@ OPNG_PUBLIC_URL=https://paste.example.com php tools/doctor.php
 
 It checks the configuration file, the runtime password, database connection,
 schema version, `display_errors`, development reset mode, leftover migration
-credentials, HTTPS, the public URL and recovery mail. Fix every `FAIL` and
-review the `WARN` entries before opening the site. With `--strict`, a missing
+credentials, HTTPS, the public URL, recovery mail and whether the trash purge is
+running. Fix every `FAIL` and review the `WARN` entries before opening the site. With `--strict`, a missing
 `OPNG_HASH_KEY` is also a failure.
 
 ## 7. Web server and PHP
@@ -161,18 +161,24 @@ review the `WARN` entries before opening the site. With `--strict`, a missing
 If the host terminates TLS in a proxy, set `OPNG_FORCE_HTTPS=1` so session
 cookies are marked `Secure`, and keep HSTS enabled only on HTTPS responses.
 
-## 8. Schedule backups and pruning
+## 8. Schedule backups, purges and pruning
 
 ```cron
-# Daily portable backup, keep seven days.
-15 2 * * * cd /home/USER/opng && php tools/backup.php /home/USER/backups/opng-$(date +\%F).sql && sha256sum /home/USER/backups/opng-$(date +\%F).sql > /home/USER/backups/opng-$(date +\%F).sql.sha256
+# Daily backup with its checksum, keeping seven days.
+15 2 * * * cd /home/USER/opng && OPNG_BACKUP_TARGET=local OPNG_BACKUP_DIR=/home/USER/backups OPNG_BACKUP_RETENTION_DAYS=7 php tools/backup_external.php
+
+# Daily trash purge (uses OPNG_TRASH_RETENTION_DAYS, default 7). Without it,
+# deleted threads are never removed and keep using the storage quota.
+45 2 * * * cd /home/USER/opng && php tools/trash_purge.php
 
 # Weekly audit-log pruning (uses OPNG_AUDIT_RETENTION_DAYS, default 90).
 30 3 * * 0 cd /home/USER/opng && php tools/audit_prune.php
 ```
 
-Store backups outside the web root, restrict their permissions and read
-[BACKUP-RESTORE.md](BACKUP-RESTORE.md).
+Cron does not see the variables of the web server: when the configuration comes
+from `OPNG_*` variables instead of `src/config.php`, set them in the crontab
+too. Use a directory only for these backups, outside the web root, copy them
+off the host and read [BACKUP-RESTORE.md](BACKUP-RESTORE.md).
 
 ## No-SSH fallback (phpMyAdmin)
 
