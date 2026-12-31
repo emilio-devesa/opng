@@ -86,7 +86,6 @@ function create_admin_usage(): never
 
 function create_admin_prompt(string $label, bool $hidden = false): string
 {
-    fwrite(STDOUT, $label);
     $stty_state = null;
     if ($hidden && function_exists('shell_exec') && PHP_OS_FAMILY !== 'Windows') {
         $stty_state = shell_exec('stty -g 2>/dev/null');
@@ -97,6 +96,8 @@ function create_admin_prompt(string $label, bool $hidden = false): string
         }
     }
 
+    // Ask once the echo is off: an answer that arrives at once was shown (SEC-52).
+    fwrite(STDOUT, $label);
     $value = fgets(STDIN);
     if ($stty_state !== null) {
         shell_exec('stty ' . escapeshellarg(trim($stty_state)) . ' 2>/dev/null');

@@ -73,6 +73,7 @@
 ### Tools and diagnosis
 - **OPS-02:** the doctor also checks the PHP extensions, the version of the database, the privileges of its account and the storage quota, and explains that `src/config.php` is missing instead of ending with a fatal error.
 - **OPS-05:** every command-line tool answers `--help` and refuses an option that it does not know. Before, `backup_external.php --help` made a real backup and `migrate.php --help` applied the migrations.
+- **SEC-52:** `tools/create_admin.php` hides what is typed before it asks for the password. An answer that arrived at once, from a script for example, was shown on the screen.
 - **DOC-05:** the uninstall guide covers the database, its accounts, the backups and the keys. Following the old one left the accounts and the email addresses behind.
 - **DOC-06:** `src/config.example.php` documents every setting, and the guides no longer contradict each other on versions, extensions and support.
 

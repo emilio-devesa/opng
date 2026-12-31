@@ -1,8 +1,8 @@
 <?php
 /**
  * End-to-end regression test for the CLI tools: backup, restore, migrate,
- * install, seed and legacy replies (SEC-42, SEC-43, SEC-44, ROB-25, ROB-28,
- * ROB-36, ROB-40).
+ * install, seed, first administrator and legacy replies (SEC-42, SEC-43, SEC-44,
+ * SEC-52, ROB-25, ROB-28, ROB-29, ROB-36, ROB-40).
  *
  * Runs the real tools from an isolated copy of the application, with the DML
  * runtime account and the separate migration account described in the
@@ -396,6 +396,42 @@ try {
     restore_tool_assert(
         $secrets[0] !== $secrets[1],
         'tools/seed.php replaces its own data and prints a new random password each time'
+    );
+
+    // The answers arrive the moment that a terminal shows each question.
+    $admin->query('DELETE FROM users');
+    $typed = 'typed-' . bin2hex(random_bytes(8));
+    $process = proc_open(
+        $php('create_admin.php', '--username=first', '--email=first@example.test'),
+        [['pty'], ['pty'], ['pty']],
+        $pipes,
+        null,
+        $runtime
+    );
+    if (!is_resource($process)) {
+        restore_tool_fail('this PHP cannot open a terminal');
+    }
+    $screen = '';
+    $read = static function (string $until) use (&$screen, $pipes): void {
+        $ready = [$pipes[1]];
+        $none = null;
+        while (!str_ends_with($screen, $until) && stream_select($ready, $none, $none, 10) === 1) {
+            $text = @fread($pipes[1], 1024);
+            if ($text === false || $text === '') {
+                return;
+            }
+            $screen .= $text;
+        }
+    };
+    foreach (['Password: ', 'Confirm password: '] as $question) {
+        $read($question);
+        fwrite($pipes[0], "{$typed}\n");
+    }
+    $read('no more questions');
+    $created = proc_close($process) === 0 && $accounts() === ['first@example.test'];
+    restore_tool_assert(
+        $created && !str_contains($screen, $typed),
+        'tools/create_admin.php never shows the password that is typed'
     );
 } catch (Throwable $exception) {
     fwrite(STDERR, 'FAIL: ' . $exception->getMessage() . "\n");
