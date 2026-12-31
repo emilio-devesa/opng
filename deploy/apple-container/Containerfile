@@ -52,6 +52,9 @@ COPY deploy/apple-container/healthcheck.sh /usr/local/bin/healthcheck.sh
 # regenerate it from the env-driven example and remove the default FPM pools
 # (www.conf, docker.conf and zz-docker.conf) so only the constrained [opng]
 # pool listens on 9000.
+#
+# Docker mounts every --tmpfs as root, with the mode that its directory has in
+# the image: the ones that www-data needs must be writable by all, as /tmp is.
 RUN rm -f /usr/local/etc/php-fpm.d/www.conf \
     /usr/local/etc/php-fpm.d/docker.conf \
     /usr/local/etc/php-fpm.d/zz-docker.conf \
@@ -60,7 +63,8 @@ RUN rm -f /usr/local/etc/php-fpm.d/www.conf \
     && chmod 0755 /usr/local/bin/entrypoint.sh /usr/local/bin/healthcheck.sh \
     && chmod 0600 /var/www/opng/src/config.php \
     && mkdir -p /run/nginx /var/lib/nginx/logs /var/lib/php/sessions /backups \
-    && chown -R www-data:www-data /var/www/opng /var/lib/php/sessions /var/lib/nginx /backups
+    && chown -R www-data:www-data /var/www/opng /run/nginx /var/lib/php/sessions /var/lib/nginx /backups \
+    && chmod 1777 /run /var/lib/nginx /var/lib/php/sessions
 
 # Run the entrypoint and every service as www-data. Apple Container creates the
 # runtime stdout/stderr FIFOs for this user, so Nginx and PHP-FPM can reopen
