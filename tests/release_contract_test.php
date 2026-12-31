@@ -84,7 +84,7 @@ expect_release(
     is_string($restore)
     && str_contains($restore, '--allow-database-statements')
     && str_contains($restore, 'CREATE\\s+DATABASE')
-    && str_contains($restore, 'hash_file(\'sha256\'')
+    && str_contains($restore, 'external_backup_stream_checksum(')
     && str_contains($restore, 'Type RESTORE to continue')
     && str_contains($restore, 'OPNG_MYSQL_CLIENT')
     && str_contains($restore, 'chmod($temporary_options, 0600)')

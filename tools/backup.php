@@ -11,6 +11,8 @@
  * - The dump contains no CREATE DATABASE or USE: the destination is chosen
  *   when importing, for example `mysql opng_restore < backup.sql`.
  * - Honors OPNG_BACKUP_MAX_SECONDS and OPNG_BACKUP_MAX_BYTES.
+ * - The dump contains password hashes, so the file is only readable by the
+ *   account that runs this command (0600).
  */
 
 if (PHP_SAPI !== 'cli') {
@@ -36,9 +38,15 @@ if (count($argv) > 2) {
 }
 
 $to_stdout = $output === '-';
+umask(0077);
 $stream = $to_stdout ? fopen('php://stdout', 'wb') : fopen($output, 'wb');
 if ($stream === false) {
     fwrite(STDERR, "ERROR: could not open the backup destination.\n");
+    exit(1);
+}
+// umask() does not change the mode of a file that already existed.
+if (!$to_stdout && is_file($output) && !chmod($output, 0600)) {
+    fwrite(STDERR, "ERROR: could not restrict the backup file to its owner.\n");
     exit(1);
 }
 
