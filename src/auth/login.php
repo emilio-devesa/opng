@@ -139,7 +139,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         // the same work as checking a password, so the response time does not
         // reveal whether the account exists (SEC-38).
         if ($user === null) {
-            password_hash($password, PASSWORD_DEFAULT);
+            $discarded_hash = password_hash($password, PASSWORD_DEFAULT);
         } elseif (password_verify($password, $user['password_hash'])) {
             // Successful authentication: reset failed attempts
             $_SESSION["login_attempts"] = 0;
