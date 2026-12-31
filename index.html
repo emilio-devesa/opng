@@ -58,7 +58,7 @@
   <section class="hero">
     <div class="wrap hero-grid">
       <div class="hero-copy">
-        <p class="badge"><span class="badge-dot" aria-hidden="true"></span> v1.5.0 · Stable release</p>
+        <p class="badge"><span class="badge-dot" aria-hidden="true"></span> v1.5.1 · Stable release</p>
         <h1>Share text and code.<br><span class="accent">Own the server.</span></h1>
         <p class="lead">
           Open Pastebin NG is a lightweight, self-hosted pastebin for teams and
@@ -76,7 +76,7 @@
         <dl class="hero-stats">
           <div><dt>Runtime</dt><dd>PHP 8.3+</dd></div>
           <div><dt>Database</dt><dd>MySQL 8.4 / MariaDB 11</dd></div>
-          <div><dt>License</dt><dd>GPL</dd></div>
+          <div><dt>License</dt><dd>GPL 2 or later</dd></div>
         </dl>
       </div>
 
@@ -229,7 +229,7 @@
       <header class="section-head">
         <p class="eyebrow">Quick start</p>
         <h2>Up and running in minutes</h2>
-        <p>Try v1.5.0 on loopback in a fresh directory. Both recipes generate private credentials, keep the MFA key across restarts and install the schema with a separate migration account.</p>
+        <p>Try v1.5.1 on loopback in a fresh directory. Both recipes generate private credentials, keep the MFA key across restarts and install the schema with a separate migration account.</p>
       </header>
 
       <div class="quick-grid">
@@ -238,7 +238,7 @@
             <h3>Classic hosting</h3>
             <button class="copy-button" type="button" data-copy-target="snippet-classic">Copy</button>
           </header>
-          <p>Start MySQL 8.4 or MariaDB 11 locally, or a later version. Have PHP, the mysql client, Git and OpenSSL on PATH. Enter the database administrator password when prompted. The database <code>opng</code> must not already exist. For shared hosting, use the <a href="https://github.com/emilio-devesa/opng/blob/v1.5.0/docs/INSTALL-CLASSIC.md">classic provisioning guide</a>.</p>
+          <p>Start MySQL 8.4 or MariaDB 11 locally, or a later version. Have PHP, the mysql client, Git and OpenSSL on PATH. Enter the database administrator password when prompted. The database <code>opng</code> must not already exist. For shared hosting, use the <a href="https://github.com/emilio-devesa/opng/blob/v1.5.1/docs/INSTALL-CLASSIC.md">classic provisioning guide</a>.</p>
           <pre id="snippet-classic" tabindex="0" aria-label="Classic hosting commands"><code>curl -fsSLO https://emilio-devesa.github.io/opng/quick-start.sh
 sh quick-start.sh classic</code></pre>
         </article>
@@ -248,7 +248,7 @@ sh quick-start.sh classic</code></pre>
             <h3>Apple Container</h3>
             <button class="copy-button" type="button" data-copy-target="snippet-container">Copy</button>
           </header>
-          <p>On a Mac with Apple Container, Git and OpenSSL, use an empty installation (no existing OPNG containers, network or volumes). The <a href="./quick-start.sh">setup script</a> provisions MariaDB privately and starts the app with a DML-only account. See the <a href="https://github.com/emilio-devesa/opng/blob/v1.5.0/docs/APPLE-CONTAINER.md">container guide</a> for operating instructions.</p>
+          <p>On a Mac with Apple Container, Git and OpenSSL, use an empty installation (no existing OPNG containers, network or volumes). The <a href="./quick-start.sh">setup script</a> provisions MariaDB privately and starts the app with a DML-only account. See the <a href="https://github.com/emilio-devesa/opng/blob/v1.5.1/docs/APPLE-CONTAINER.md">container guide</a> for operating instructions.</p>
           <pre id="snippet-container" tabindex="0" aria-label="Apple Container commands"><code>container system start
 curl -fsSLO https://emilio-devesa.github.io/opng/quick-start.sh
 sh quick-start.sh apple</code></pre>
@@ -304,7 +304,7 @@ sh quick-start.sh apple</code></pre>
         </a>
         <a class="doc-card" href="https://github.com/emilio-devesa/opng/blob/main/CHANGELOG.md">
           <h3>Changelog</h3>
-          <p>Every release, including the v1.5.0 repairs, stricter access, UTC dates and phone support.</p>
+          <p>Every release, including the v1.5 repairs, stricter access, UTC dates and phone support.</p>
           <span aria-hidden="true">Read the changelog →</span>
         </a>
       </div>
@@ -327,10 +327,10 @@ sh quick-start.sh apple</code></pre>
 
 <footer class="site-footer">
   <div class="wrap footer-inner">
-    <p>© 2026 Emilio Devesa · Open Pastebin NG v1.5.0</p>
+    <p>© 2026 Emilio Devesa · Open Pastebin NG v1.5.1</p>
     <nav aria-label="Footer navigation">
       <a href="https://github.com/emilio-devesa/opng">GitHub</a>
-      <a href="https://github.com/emilio-devesa/opng/blob/main/LICENSE">GPL license</a>
+      <a href="https://github.com/emilio-devesa/opng/blob/main/LICENSE">GPL 2 or later</a>
       <a href="https://github.com/emilio-devesa/opng/issues">Issues</a>
       <a href="#top">Back to top</a>
     </nav>
