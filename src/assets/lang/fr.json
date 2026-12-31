@@ -431,6 +431,7 @@
     "trash_admin_intro": "Les fils supprimés sont conservés avant leur purge définitive. Les compteurs de stockage restent débités jusqu'à la purge.",
     "trash_admin_title": "Corbeille",
     "trash_confirm_purge": "Supprimer définitivement ce fil.",
+    "trash_confirm_purge_expired": "Supprimer définitivement tous les fils dont le délai de conservation est dépassé.",
     "trash_deleted_at": "Supprimé",
     "trash_empty": "La corbeille est vide.",
     "trash_entries": "Entrées",

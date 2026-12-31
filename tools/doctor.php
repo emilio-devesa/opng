@@ -8,7 +8,7 @@
  * - CLI only.
  * - Checks config.php, credentials, connection, schema version,
  *   display_errors, OPNG_DEV_RESET, installer credentials, HTTPS, the public
- *   URL and recovery mail.
+ *   URL, recovery mail and the trash purge schedule.
  * - Exits with code 1 on failures (or warnings with --strict). It changes nothing.
  * - With --strict, a missing OPNG_HASH_KEY is a failure rather than a warning.
  * - `--json` produces output suitable for a container entrypoint.
@@ -42,6 +42,7 @@ foreach (array_slice($argv, 1) as $argument) {
 require __DIR__ . '/../src/config.php';
 require __DIR__ . '/../src/includes/doctor.php';
 require __DIR__ . '/../src/includes/version.php';
+require __DIR__ . '/../src/includes/trash.php';
 
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 
@@ -50,6 +51,7 @@ $server_info = '';
 $current_schema = null;
 $applied = [];
 $mfa_active_admins = 0;
+$trash_overdue = null;
 
 try {
     $db = new mysqli($mysql_server, $mysql_username, $mysql_password, $mysql_dbname);
@@ -86,6 +88,15 @@ try {
         $mfa_active_admins = 0;
     }
 
+    try {
+        // Two days of margin: a daily schedule must never raise this warning.
+        $overdue_before = gmdate('Y-m-d H:i:s', time() - (trash_retention_days() + 2) * 86400);
+        $trash_overdue = trash_count_overdue($db, $overdue_before);
+    } catch (mysqli_sql_exception $exception) {
+        // An older schema without the trash is reported by the schema check.
+        $trash_overdue = null;
+    }
+
     $db->close();
 } catch (mysqli_sql_exception $exception) {
     // The connection check reports the failure without echoing credentials.
@@ -113,6 +124,7 @@ $context = [
     'install_creds' => $install_creds,
     'https' => opng_doctor_https_state(getenv('OPNG_PUBLIC_URL') ?: null),
     'mfa_active_admins' => $mfa_active_admins,
+    'trash_overdue' => $trash_overdue,
     'strict' => $options['strict'],
 ];
 

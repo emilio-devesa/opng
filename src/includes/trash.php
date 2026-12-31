@@ -245,6 +245,30 @@ function trash_lock_accounts(mysqli $db, array $accounts): void
 }
 
 /**
+ * Count the trashed threads deleted before a UTC cutoff.
+ */
+function trash_count_overdue(mysqli $db, string $cutoff): ?int
+{
+    $stmt = $db->prepare(
+        'SELECT COUNT(*) AS total FROM entries
+         WHERE deleted_at IS NOT NULL AND deleted_at < ?
+           AND (root_id = id OR root_id IS NULL)'
+    );
+    if (!$stmt) {
+        return null;
+    }
+    $stmt->bind_param('s', $cutoff);
+    $result = $stmt->execute() ? $stmt->get_result() : false;
+    $row = $result ? $result->fetch_assoc() : null;
+    if ($result instanceof mysqli_result) {
+        $result->free();
+    }
+    $stmt->close();
+
+    return is_array($row) ? (int) ($row['total'] ?? 0) : null;
+}
+
+/**
  * Physically delete expired trashed threads in bounded batches.
  *
  * Each thread is removed in its own transaction after taking the global
@@ -393,24 +417,7 @@ function trash_purge_expired(
         }
     }
 
-    $remaining = 0;
-    $stmt = $db->prepare(
-        'SELECT COUNT(*) AS total FROM entries
-         WHERE deleted_at IS NOT NULL AND deleted_at < ?
-           AND (root_id = id OR root_id IS NULL)'
-    );
-    if ($stmt) {
-        $stmt->bind_param('s', $cutoff);
-        if ($stmt->execute()) {
-            $result = $stmt->get_result();
-            $row = $result ? $result->fetch_assoc() : null;
-            if ($result instanceof mysqli_result) {
-                $result->free();
-            }
-            $remaining = is_array($row) ? (int) ($row['total'] ?? 0) : 0;
-        }
-        $stmt->close();
-    }
+    $remaining = trash_count_overdue($db, $cutoff) ?? 0;
 
     return ['purged' => $purged, 'bytes' => $bytes, 'threads' => $threads, 'remaining' => $remaining];
 }

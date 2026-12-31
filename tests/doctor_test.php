@@ -45,6 +45,7 @@ $base = [
     'hash_key' => base64_encode(str_repeat('h', 32)),
     'public_url' => 'https://paste.example.com',
     'reset_available' => false,
+    'trash_overdue' => 0,
     'strict' => false,
 ];
 
@@ -54,7 +55,7 @@ expect_doctor(
     $summary[OPNG_DOCTOR_FAIL] === 0
         && $summary[OPNG_DOCTOR_WARN] === 0
         && $summary[OPNG_DOCTOR_SKIP] === 0
-        && count($results) === 14,
+        && count($results) === 15,
     'a healthy production context passes every check',
     $failures
 );
@@ -77,7 +78,8 @@ expect_doctor(
         && ($by_id['mail_transport'] ?? null) === OPNG_DOCTOR_OK
         && ($by_id['mfa_key'] ?? null) === OPNG_DOCTOR_OK
         && ($by_id['hash_key'] ?? null) === OPNG_DOCTOR_OK
-        && ($by_id['external_backup'] ?? null) === OPNG_DOCTOR_OK,
+        && ($by_id['external_backup'] ?? null) === OPNG_DOCTOR_OK
+        && ($by_id['trash_purge'] ?? null) === OPNG_DOCTOR_OK,
     'the checklist reports every required deployment control',
     $failures
 );
@@ -142,6 +144,11 @@ $cases = [
         array_replace($base, ['public_url' => null, 'reset_available' => false]),
         'public_url',
         OPNG_DOCTOR_SKIP,
+    ],
+    'trashed threads past their retention are a warning' => [
+        array_replace($base, ['trash_overdue' => 3]),
+        'trash_purge',
+        OPNG_DOCTOR_WARN,
     ],
     'a pending migration fails' => [
         array_replace($base, [

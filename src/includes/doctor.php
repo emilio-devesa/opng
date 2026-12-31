@@ -101,6 +101,7 @@ function opng_doctor_https_state(?string $public_url): ?bool
  *   https             ?bool    TLS state, or null when unknown
  *   public_url        ?string  canonical public URL (defaults to OPNG_PUBLIC_URL)
  *   reset_available   bool     whether recovery mail can be delivered
+ *   trash_overdue     ?int     trashed threads well past their retention
  *   strict            bool     whether warnings should be treated as failures
  *
  * @param array<string, mixed> $context
@@ -295,6 +296,21 @@ function opng_doctor_checks(array $context): array
             'OPNG_PUBLIC_URL is not set and recovery mail is disabled; no reset links are generated.'
         );
     }
+
+    // The retention period is only a promise while something runs the purge.
+    $trash_overdue = $context['trash_overdue'] ?? null;
+    if (!is_int($trash_overdue)) {
+        $trash_status = OPNG_DOCTOR_SKIP;
+        $trash_detail = 'Skipped because the trash could not be inspected.';
+    } elseif ($trash_overdue > 0) {
+        $trash_status = OPNG_DOCTOR_WARN;
+        $trash_detail = $trash_overdue . ' trashed thread(s) are past their retention period and still use storage;'
+            . ' schedule php tools/trash_purge.php daily.';
+    } else {
+        $trash_status = OPNG_DOCTOR_OK;
+        $trash_detail = 'No trashed thread is overdue.';
+    }
+    $results[] = opng_doctor_result('trash_purge', 'Trash purge', $trash_status, $trash_detail);
 
     // Mail transport (10.1): validate the selected transport at startup. The
     // `log` transport is valid for development and never reaches a mailbox.

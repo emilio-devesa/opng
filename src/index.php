@@ -170,9 +170,9 @@ $lang_attr = 'en';
 $page_title = 'OPNG';
 $page_title_i18n = 'title_index';
 $show_search = true;
+// Nothing may be printed before the shared header: it still sends headers.
+require(__DIR__ . "/includes/layout_header.php");
 ?>
-
-<?php require(__DIR__ . "/includes/layout_header.php"); ?>
 
     <?php if ($flash !== ""): ?>
         <p class="flash-message" role="status"<?php echo $flash_key !== '' ? ' data-i18n="' . htmlspecialchars($flash_key, ENT_QUOTES, 'UTF-8') . '"' : ''; ?>><?php echo $flash; ?></p>

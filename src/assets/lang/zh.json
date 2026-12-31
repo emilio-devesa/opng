@@ -431,6 +431,7 @@
     "trash_admin_intro": "已删除的主题在永久清除之前会被保留。存储计数器在清除前仍会计费。",
     "trash_admin_title": "回收站",
     "trash_confirm_purge": "永久删除此主题。",
+    "trash_confirm_purge_expired": "永久删除所有超过保留期限的主题。",
     "trash_deleted_at": "已删除",
     "trash_empty": "回收站为空。",
     "trash_entries": "条目",

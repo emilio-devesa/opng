@@ -431,6 +431,7 @@
     "trash_admin_intro": "Os tópicos eliminados são retidos antes da purga definitiva. Os contadores de armazenamento permanecem debitados até à purga.",
     "trash_admin_title": "Lixo",
     "trash_confirm_purge": "Eliminar este tópico permanentemente.",
+    "trash_confirm_purge_expired": "Eliminar permanentemente todos os tópicos que ultrapassaram o período de retenção.",
     "trash_deleted_at": "Eliminado",
     "trash_empty": "O lixo está vazio.",
     "trash_entries": "Entradas",

@@ -431,6 +431,7 @@
     "trash_admin_intro": "Los hilos eliminados se conservan antes de purgarse definitivamente. Los contadores de almacenamiento siguen cargados hasta la purga.",
     "trash_admin_title": "Papelera",
     "trash_confirm_purge": "Eliminar este hilo permanentemente.",
+    "trash_confirm_purge_expired": "Eliminar permanentemente todos los hilos que han superado el plazo de retención.",
     "trash_deleted_at": "Eliminado",
     "trash_empty": "La papelera está vacía.",
     "trash_entries": "Entradas",

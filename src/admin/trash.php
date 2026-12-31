@@ -50,9 +50,17 @@ require(__DIR__ . '/../includes/layout_header.php');
     </p>
     <?php endif; ?>
 
-    <form method="post" action="trash_action.php" class="admin-search-form" autocomplete="off">
+    <form method="post" action="trash_action.php" class="admin-confirm-form" autocomplete="off">
         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
         <input type="hidden" name="action" value="purge_expired">
+        <label class="confirm-check">
+            <input type="checkbox" name="confirm_purge" value="yes" required>
+            <span data-i18n="trash_confirm_purge_expired">Permanently delete every thread past its retention period.</span>
+        </label>
+        <label for="purge_expired_password" data-i18n="reauth_password">Current password:</label>
+        <input id="purge_expired_password" type="password" name="current_password" maxlength="72" autocomplete="current-password" required>
+        <label for="purge_expired_mfa" data-i18n="mfa_code_optional">Authentication code (if enabled):</label>
+        <input id="purge_expired_mfa" type="text" name="mfa_code" maxlength="32" inputmode="numeric" autocomplete="one-time-code">
         <button type="submit" class="danger" data-i18n="trash_purge_expired_button">Purge expired threads now</button>
         <span class="form-help" data-i18n="trash_purge_expired_help">Deletes expired threads in bounded batches. Run again or wait for the scheduled purge to continue. The current password is required.</span>
     </form>

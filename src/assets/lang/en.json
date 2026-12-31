@@ -431,6 +431,7 @@
     "trash_admin_intro": "Deleted threads are retained before they are permanently purged. Storage counters stay charged until the purge.",
     "trash_admin_title": "Trash",
     "trash_confirm_purge": "Permanently delete this thread.",
+    "trash_confirm_purge_expired": "Permanently delete every thread past its retention period.",
     "trash_deleted_at": "Deleted",
     "trash_empty": "The trash is empty.",
     "trash_entries": "Entries",

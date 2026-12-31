@@ -431,6 +431,7 @@
     "trash_admin_intro": "Gelöschte Threads bleiben erhalten, bis sie endgültig bereinigt werden. Speicherzähler bleiben bis zur Bereinigung belastet.",
     "trash_admin_title": "Papierkorb",
     "trash_confirm_purge": "Diesen Thread endgültig löschen.",
+    "trash_confirm_purge_expired": "Alle Threads, deren Aufbewahrungsfrist abgelaufen ist, endgültig löschen.",
     "trash_deleted_at": "Gelöscht",
     "trash_empty": "Der Papierkorb ist leer.",
     "trash_entries": "Einträge",

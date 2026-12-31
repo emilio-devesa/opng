@@ -10,6 +10,7 @@ require("includes/paste_permissions.php");
 require("includes/account_role.php");
 require("includes/thread.php");
 require_once("includes/entry_access.php");
+require_once("includes/captcha.php");
 require_once("includes/pagination_cursor.php");
 $asset_version = opng_asset_version();
 
@@ -171,6 +172,8 @@ if (!in_array($tab, $valid_tabs, true)) {
 }
 if ($tab === 'edit' && !$can_edit) { $tab = 'view'; }
 if ($tab === 'history' && !$has_relation) { $tab = 'view'; }
+// submit.php requires a CAPTCHA answer from every guest, replies included.
+$reply_needs_captcha = $tab === 'reply' && $user_id === null;
 
 $rules = [];
 if ($tab === 'edit' || $tab === 'reply') {
@@ -455,6 +458,9 @@ require(__DIR__ . "/includes/layout_header.php");
                     <progress class="length-meter-bar" max="1048576" value="0" aria-label="Paste length" data-i18n-aria-label="length_meter_label"></progress>
                     <span class="length-meter-text"><span class="length-meter-value">1.00</span> <span data-i18n="length_mb_remaining">MB remaining</span></span>
                 </div>
+                <?php if ($reply_needs_captcha): ?>
+                <?php captcha_render('auth/captcha.php'); ?>
+                <?php endif; ?>
                 <button data-i18n="submit" id="submit" type="submit">Submit</button>
             </form>
         </section>
@@ -614,5 +620,8 @@ require(__DIR__ . "/includes/layout_header.php");
     <?php endif; ?>
     <script src="assets/js/length-meter.js?v=<?php echo $asset_version; ?>" defer></script>
     <script src="assets/js/field-help.js?v=<?php echo $asset_version; ?>" defer></script>
+    <?php if ($reply_needs_captcha): ?>
+    <script src="assets/js/refresh-captcha.js?v=<?php echo $asset_version; ?>" defer></script>
+    <?php endif; ?>
 
 <?php require(__DIR__ . "/includes/layout_footer.php"); ?>
