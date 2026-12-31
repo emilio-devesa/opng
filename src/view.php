@@ -20,12 +20,6 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
     exit;
 }
 
-// Get the user role and ID (when authenticated)
-$role = $_SESSION['role'] ?? 'guest';
-$user_id = $_SESSION['user_id'] ?? null;
-$role = is_string($role) ? $role : 'guest';
-$user_id = http_positive_integer($user_id);
-
 // Validate and fetch the ID
 $id = http_string_parameter($_GET, 'id', 255, false);
 if ($id === null || !http_valid_entry_id($id)) {
@@ -37,6 +31,7 @@ $db = db_connect();
 if (!$db) {
     opng_error_redirect('error_database_unavailable');
 }
+['id' => $user_id, 'role' => $role] = current_viewer($db);
 
 // Fetch the entry from the database
 $array = null;
@@ -66,7 +61,6 @@ try {
     $array = $result->fetch_assoc();
     $result->free();
     $stmt->close();
-    $role = refresh_account_role($db) ?? 'guest';
 } catch (mysqli_sql_exception | RuntimeException $exception) {
     error_log('OPNG view.php: ' . $exception->getMessage());
     if (isset($stmt) && $stmt instanceof mysqli_stmt) {
@@ -86,7 +80,7 @@ if (!$array) {
 if (
     entry_is_deleted($array)
     || entry_is_expired($array)
-    || !entry_visibility_allows($array, $user_id, (string) $role)
+    || !entry_visibility_allows($array, $user_id, $role)
 ) {
     $db->close();
     opng_error_redirect('error_entry_not_found');
@@ -117,11 +111,10 @@ $text_bytes = strlen($array['text']);
 $selected_language = $language === 'Java/C/C++' ? 'C++' : $language;
 
 // Permissions, separating edit (author/admin) from delete (admin or author)
-$current_user_id = $user_id;
 $owner_id = $array['user_id'] !== null ? (int) $array['user_id'] : null;
-$can_edit = paste_owner_can_manage($current_user_id, (string) $role, $owner_id);
+$can_edit = paste_owner_can_manage($user_id, $role, $owner_id);
 $root_owner_id = isset($array['root_owner_id']) ? (int) $array['root_owner_id'] : null;
-$can_delete = paste_owner_can_manage($current_user_id, (string) $role, $root_owner_id);
+$can_delete = paste_owner_can_manage($user_id, $role, $root_owner_id);
 $is_thread_root = (int) ($array['depth'] ?? 0) === 0;
 $visibility_value = entry_visibility_valid($array['visibility'] ?? null)
     ? (string) $array['visibility']
@@ -196,7 +189,7 @@ if ($tab === 'history') {
     }
 
     try {
-        $thread_page = thread_fetch_page($db, $thread_root_id, $thread_cursor);
+        $thread_page = thread_fetch_page($db, $thread_root_id, $thread_cursor, $user_id, $role);
         $thread_nodes = $thread_page['nodes'];
         $thread_truncated = $thread_page['truncated'];
         $thread_next_cursor = $thread_page['next_cursor'];
@@ -209,12 +202,12 @@ if ($tab === 'history') {
             $thread_cursor !== null
             && !isset($thread_grouped['by_id'][$thread_root_id])
         ) {
-            $root_stmt = $db->prepare('SELECT topic FROM entries WHERE id = ?');
+            $reachable = entry_reachable_filter_sql('entries', $user_id, $role);
+            $root_stmt = $db->prepare('SELECT topic FROM entries WHERE id = ? AND ' . $reachable['sql']);
             if (!$root_stmt) {
                 throw new RuntimeException('Thread root lookup could not be prepared.');
             }
-            $root_stmt->bind_param('s', $thread_root_id);
-            $root_stmt->execute();
+            $root_stmt->execute([$thread_root_id, ...$reachable['params']]);
             $root_row = $root_stmt->get_result()->fetch_assoc();
             $root_stmt->close();
             if (is_array($root_row) && is_string($root_row['topic'] ?? null)) {

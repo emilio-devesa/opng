@@ -209,8 +209,8 @@ visibility_assert(
 );
 $unlock_source = (string) file_get_contents(__DIR__ . '/../src/unlock.php');
 visibility_assert(
-    str_contains($unlock_source, "rate_limit_hit(\$db, 'entry_unlock', entry_unlock_rate_limit_key(\$root_id, client_ip())")
-        && str_contains($unlock_source, "rate_limit_clear(\$db, 'entry_unlock', entry_unlock_rate_limit_key(\$root_id, client_ip())")
+    str_contains($unlock_source, "rate_limit_hit(\$db, 'entry_unlock', entry_unlock_rate_limit_key(\$root_id, rate_limit_client())")
+        && str_contains($unlock_source, "rate_limit_clear(\$db, 'entry_unlock', entry_unlock_rate_limit_key(\$root_id, rate_limit_client())")
         && str_contains($unlock_source, "audit_log_record(\$db, \$user_id, 'entry.unlock', \$id)"),
     'unlock.php limits the thread root while the audit keeps the concrete entry'
 );
@@ -218,7 +218,7 @@ $index_source = (string) file_get_contents(__DIR__ . '/../src/index.php');
 $cursor_source = (string) file_get_contents(__DIR__ . '/../src/includes/pagination_cursor.php');
 visibility_assert(
     str_contains($index_source, 'build_listing_query(')
-        && str_contains($index_source, 'refresh_account_role($db)')
+        && str_contains($index_source, 'current_viewer($db)')
         && str_contains($cursor_source, 'entry_listing_filter_sql('),
     'the home listing applies the viewer-aware filter through the cursor query'
 );

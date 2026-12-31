@@ -87,7 +87,7 @@ try {
     // Authenticated accounts get a larger budget than anonymous guests.
     $rate_limit_action = $user_id === null ? 'submit_guest' : 'submit_user';
     $rate_limit_max = $user_id === null ? 5 : 20;
-    $limit_result = rate_limit_hit($db, $rate_limit_action, client_ip(), $rate_limit_max, 60);
+    $limit_result = rate_limit_hit($db, $rate_limit_action, rate_limit_client(), $rate_limit_max, 60);
     if ($limit_result === RateLimitResult::Unavailable) {
         $db->close();
         opng_error_redirect('error_service_unavailable');

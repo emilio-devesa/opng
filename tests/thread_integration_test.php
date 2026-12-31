@@ -356,6 +356,15 @@ try {
     }
     thread_integration_pass('a 502-entry thread pages at 500 nodes without duplicates');
 
+    $db->query("UPDATE entries SET visibility = 'private', user_id = {$second_id} WHERE id = 'thread-page-501'");
+    foreach ([[null, 'guest', 1], [$author_id, 'user', 1], [$second_id, 'user', 2], [$author_id, 'admin', 2]] as $case) {
+        [$viewer_id, $viewer_role, $expected] = $case;
+        if (count(thread_fetch_page($db, $page_root, $cursor, $viewer_id, $viewer_role)['nodes']) !== $expected) {
+            thread_integration_fail("a later history page shows the wrong entries to a viewer with the role {$viewer_role}");
+        }
+    }
+    thread_integration_pass('later history pages hide the entries that the viewer cannot open');
+
     $db->query('DELETE FROM entries');
 
     $owner_root = 'thread-owner-root';

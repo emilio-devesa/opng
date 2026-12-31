@@ -185,6 +185,33 @@ function entry_listing_filter_sql(string $alias, ?int $user_id, string $role): a
 }
 
 /**
+ * SQL predicate for the entries of a thread that the viewer could open by
+ * link: the same rule as entry_visibility_allows() (SEC-47).
+ *
+ * @return array{sql: string, params: list<int>}
+ */
+function entry_reachable_filter_sql(string $alias, ?int $user_id, string $role): array
+{
+    if (preg_match('/\A[a-z_][a-z0-9_]*\z/', $alias) !== 1) {
+        throw new InvalidArgumentException('Invalid entry table alias.');
+    }
+
+    $sql = "{$alias}.deleted_at IS NULL"
+        . " AND ({$alias}.expires_at IS NULL OR {$alias}.expires_at > UTC_TIMESTAMP())";
+    if ($role === 'admin') {
+        return ['sql' => $sql, 'params' => []];
+    }
+    if ($user_id !== null) {
+        return [
+            'sql' => $sql . " AND ({$alias}.visibility <> 'private' OR {$alias}.user_id = ?)",
+            'params' => [$user_id],
+        ];
+    }
+
+    return ['sql' => $sql . " AND {$alias}.visibility <> 'private'", 'params' => []];
+}
+
+/**
  * SQL predicate for API detail. A read token does not unlock a paste.
  */
 function entry_api_content_filter_sql(): string
@@ -242,9 +269,9 @@ function entry_thread_root_id(array $entry): string
  * by every entry in the thread because a successful unlock reveals the whole
  * thread (SEC-29).
  */
-function entry_unlock_rate_limit_key(string $rootId, string $clientIp): string
+function entry_unlock_rate_limit_key(string $rootId, string $client): string
 {
-    return $rootId . '|' . $clientIp;
+    return $rootId . '|' . $client;
 }
 
 /**

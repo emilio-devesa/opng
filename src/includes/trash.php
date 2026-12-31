@@ -71,14 +71,14 @@ function trash_soft_delete_thread(mysqli $db, string $entryId, int $actorId, str
     $stmt = $db->prepare(
         "UPDATE entries member
          LEFT JOIN entries root ON root.id = ?
-         SET member.deleted_at = NOW()
+         SET member.deleted_at = NOW(), member.deleted_by = ?
          WHERE (member.id = ? OR member.root_id = ?) AND member.deleted_at IS NULL
            AND (? = 'admin' OR (? = 'user' AND root.user_id = ?))"
     );
     if (!$stmt) {
         return 0;
     }
-    $stmt->bind_param('sssssi', $rootId, $rootId, $rootId, $role, $role, $actorId);
+    $stmt->bind_param('sissssi', $rootId, $actorId, $rootId, $rootId, $role, $role, $actorId);
     $stmt->execute();
     $updated = max(0, $stmt->affected_rows);
     $stmt->close();
@@ -87,11 +87,25 @@ function trash_soft_delete_thread(mysqli $db, string $entryId, int $actorId, str
 }
 
 /**
- * Restore the whole thread. The caller has already checked ownership.
+ * Whether an author may restore a trashed thread. Threads that an
+ * administrator removed stay in the trash until an administrator restores
+ * them (SEC-32).
+ *
+ * @param array{user_id: int|null, deleted_by: int|null, ...} $thread
+ */
+function trash_author_can_restore(array $thread, int $userId): bool
+{
+    return $thread['user_id'] === $userId
+        && ($thread['deleted_by'] === null || $thread['deleted_by'] === $userId);
+}
+
+/**
+ * Restore the whole thread. With an author id, only when that author may do it;
+ * null means that the caller is an administrator.
  *
  * @return int number of restored rows
  */
-function trash_restore_thread(mysqli $db, string $entryId): int
+function trash_restore_thread(mysqli $db, string $entryId, ?int $authorId = null): int
 {
     $db->begin_transaction();
     try {
@@ -99,11 +113,12 @@ function trash_restore_thread(mysqli $db, string $entryId): int
         if (global_quota_lock($db) === null) {
             throw new RuntimeException('Global storage counter is unavailable.');
         }
-        $rootId = trash_thread_root_id($db, $entryId);
+        $thread = trash_thread_for_restore($db, $entryId);
         $updated = 0;
-        if ($rootId !== null) {
+        if ($thread !== null && ($authorId === null || trash_author_can_restore($thread, $authorId))) {
+            $rootId = $thread['id'];
             $stmt = $db->prepare(
-                'UPDATE entries SET deleted_at = NULL
+                'UPDATE entries SET deleted_at = NULL, deleted_by = NULL
                  WHERE (id = ? OR root_id = ?) AND deleted_at IS NOT NULL'
             );
             if (!$stmt) {
@@ -125,7 +140,7 @@ function trash_restore_thread(mysqli $db, string $entryId): int
 /**
  * Load one trashed thread root with the number of replies and the owner.
  *
- * @return array{id: string, user_id: int|null, topic: string, deleted_at: string, entries: int}|null
+ * @return array{id: string, user_id: int|null, topic: string, deleted_at: string, deleted_by: int|null, entries: int}|null
  */
 function trash_thread_for_restore(mysqli $db, string $entryId): ?array
 {
@@ -135,7 +150,7 @@ function trash_thread_for_restore(mysqli $db, string $entryId): ?array
     }
 
     $stmt = $db->prepare(
-        'SELECT root.id, root.user_id, root.topic, root.deleted_at,
+        'SELECT root.id, root.user_id, root.topic, root.deleted_at, root.deleted_by,
                 (SELECT COUNT(*) FROM entries child WHERE child.id = root.id OR child.root_id = root.id) AS entries
          FROM entries root
          WHERE root.id = ? AND root.deleted_at IS NOT NULL'
@@ -164,6 +179,7 @@ function trash_thread_for_restore(mysqli $db, string $entryId): ?array
         'user_id' => $row['user_id'] !== null ? (int) $row['user_id'] : null,
         'topic' => (string) ($row['topic'] ?? ''),
         'deleted_at' => (string) ($row['deleted_at'] ?? ''),
+        'deleted_by' => $row['deleted_by'] !== null ? (int) $row['deleted_by'] : null,
         'entries' => (int) ($row['entries'] ?? 0),
     ];
 }
@@ -171,12 +187,12 @@ function trash_thread_for_restore(mysqli $db, string $entryId): ?array
 /**
  * List trashed thread roots, optionally restricted to one owner.
  *
- * @return list<array{id: string, user_id: int|null, topic: string, deleted_at: string, date: string, entries: int, username: string}>
+ * @return list<array{id: string, user_id: int|null, topic: string, deleted_at: string, deleted_by: int|null, date: string, entries: int, username: string}>
  */
 function trash_list_threads(mysqli $db, ?int $ownerId = null, int $limit = 100): array
 {
     $limit = max(1, min($limit, 500));
-    $sql = 'SELECT root.id, root.user_id, root.topic, root.deleted_at, root.date,
+    $sql = 'SELECT root.id, root.user_id, root.topic, root.deleted_at, root.deleted_by, root.date,
                    COALESCE(users.username, \'\') AS username,
                    (SELECT COUNT(*) FROM entries child WHERE child.id = root.id OR child.root_id = root.id) AS entries
             FROM entries root
@@ -207,6 +223,7 @@ function trash_list_threads(mysqli $db, ?int $ownerId = null, int $limit = 100):
             'user_id' => $row['user_id'] !== null ? (int) $row['user_id'] : null,
             'topic' => (string) ($row['topic'] ?? ''),
             'deleted_at' => (string) ($row['deleted_at'] ?? ''),
+            'deleted_by' => $row['deleted_by'] !== null ? (int) $row['deleted_by'] : null,
             'date' => (string) ($row['date'] ?? ''),
             'entries' => (int) ($row['entries'] ?? 0),
             'username' => (string) ($row['username'] ?? ''),

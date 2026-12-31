@@ -13,6 +13,7 @@ declare(strict_types=1);
 const OPNG_MAX_THREAD_DEPTH = 32;
 const OPNG_THREAD_PAGE_SIZE = 500;
 
+require_once __DIR__ . '/entry_access.php';
 require_once __DIR__ . '/pagination_cursor.php';
 
 class ThreadDepthException extends RuntimeException
@@ -108,30 +109,35 @@ function thread_position(?array $parent, string $new_id): array
  * root_id = NULL, and excludes the normal case where the root already belongs
  * to the first branch, so no row is duplicated.
  *
+ * The viewer never sees the entries that they could not open.
+ *
  * @param array{id: string, date: string}|null $cursor
- * @return array{sql: string, types: string, params: list<string>}
+ * @return array{sql: string, types: string, params: list<int|string>}
  */
-function thread_page_query(string $root_id, ?array $cursor = null): array
-{
+function thread_page_query(
+    string $root_id,
+    ?array $cursor = null,
+    ?int $viewer_id = null,
+    string $viewer_role = 'guest'
+): array {
+    $reachable = entry_reachable_filter_sql('entries', $viewer_id, $viewer_role);
     $columns = 'entries.id, entries.parent_id, entries.root_id, entries.depth,
                 entries.topic, entries.date, entries.author_label, entries.user_id';
     $descendants = "SELECT {$columns} FROM entries
                     WHERE entries.root_id = ?
-                      AND entries.deleted_at IS NULL
-                      AND (entries.expires_at IS NULL OR entries.expires_at > UTC_TIMESTAMP())";
+                      AND {$reachable['sql']}";
     $root = "SELECT {$columns} FROM entries
              WHERE entries.id = ?
                AND (entries.root_id IS NULL OR entries.root_id <> ?)
-               AND entries.deleted_at IS NULL
-               AND (entries.expires_at IS NULL OR entries.expires_at > UTC_TIMESTAMP())";
-    $condition_types = '';
-    $condition_params = [];
+               AND {$reachable['sql']}";
+    $condition_types = str_repeat('i', count($reachable['params']));
+    $condition_params = $reachable['params'];
     if ($cursor !== null) {
         $condition = entry_cursor_condition($cursor, 'newer');
         $descendants .= ' AND ' . $condition['sql'];
         $root .= ' AND ' . $condition['sql'];
-        $condition_types = str_repeat('s', count($condition['params']));
-        $condition_params = $condition['params'];
+        $condition_types .= str_repeat('s', count($condition['params']));
+        $condition_params = array_merge($condition_params, $condition['params']);
     }
 
     $sql = "SELECT thread_entries.id, thread_entries.parent_id, thread_entries.root_id,
@@ -142,8 +148,8 @@ function thread_page_query(string $root_id, ?array $cursor = null): array
             LIMIT " . (OPNG_THREAD_PAGE_SIZE + 1);
 
     // Parameter order follows the SQL text: the descendants branch consumes
-    // its root id and cursor values first, then the legacy-root branch consumes
-    // its own id, root comparison and cursor values.
+    // its root id, viewer and cursor values first, then the legacy-root branch
+    // consumes its own id, root comparison, viewer and cursor values.
     $types = 's' . $condition_types . 'ss' . $condition_types;
     $params = array_merge(
         [$root_id],
@@ -165,9 +171,14 @@ function thread_page_query(string $root_id, ?array $cursor = null): array
  *   next_cursor: string|null
  * }
  */
-function thread_fetch_page(mysqli $db, string $root_id, ?array $cursor = null): array
-{
-    $query = thread_page_query($root_id, $cursor);
+function thread_fetch_page(
+    mysqli $db,
+    string $root_id,
+    ?array $cursor = null,
+    ?int $viewer_id = null,
+    string $viewer_role = 'guest'
+): array {
+    $query = thread_page_query($root_id, $cursor, $viewer_id, $viewer_role);
     $sql = $query['sql'];
     $types = $query['types'];
     $params = $query['params'];

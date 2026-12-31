@@ -176,7 +176,7 @@ expect_thread(
     && str_contains($view, '$valid_tabs = [\'view\', \'edit\', \'reply\', \'history\']')
     && str_contains($view, "http_string_parameter(\$_GET, 'tab', 8, false)")
     && str_contains($view, 'if ($tab === \'history\' && !$has_relation)')
-    && str_contains($view, 'thread_fetch_page($db, $thread_root_id, $thread_cursor)')
+    && str_contains($view, 'thread_fetch_page($db, $thread_root_id, $thread_cursor, $user_id, $role)')
     && str_contains($view, 'thread_group($thread_nodes)')
     && str_contains($view, 'thread_ancestor_ids($thread_nodes, $array[\'id\'])')
     && str_contains($view, 'name="parent_id"')

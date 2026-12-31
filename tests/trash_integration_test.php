@@ -178,19 +178,32 @@ try {
         is_array($thread)
             && $thread['id'] === 'trash-root'
             && $thread['user_id'] === $owner_id
+            && $thread['deleted_by'] === $owner_id
             && $thread['entries'] === 3,
-        'the trash resolves any thread member to its root'
+        'the trash resolves any thread member to its root and remembers who removed it'
     );
     $owned = trash_list_threads($db, $owner_id);
     $all = trash_list_threads($db);
     trash_assert(count($owned) === 1 && count($all) === 1, 'the trash lists one thread for owners and administrators');
     trash_assert($owned[0]['entries'] === 3, 'the trash counts the root and every reply once');
 
-    $restored = trash_restore_thread($db, 'trash-reply');
+    trash_assert(trash_restore_thread($db, 'trash-reply', $reply_id) === 0, 'only the thread author can restore it');
+    $restored = trash_restore_thread($db, 'trash-reply', $owner_id);
     trash_assert($restored === 3, 'restoring a thread brings back the root and every reply');
     $live_count = (int) $db->query('SELECT COUNT(*) AS total FROM entries WHERE deleted_at IS NULL')->fetch_assoc()['total'];
     trash_assert($live_count === 4, 'the restored thread is live again');
 
+    trash_soft_delete_thread($db, 'trash-root', $reply_id, 'admin');
+    trash_assert(
+        trash_restore_thread($db, 'trash-root', $owner_id) === 0
+            && !trash_author_can_restore(trash_list_threads($db, $owner_id)[0], $owner_id),
+        'the author cannot restore a thread that an administrator removed'
+    );
+    trash_assert(
+        trash_restore_thread($db, 'trash-root') === 3
+            && $db->query('SELECT COUNT(*) FROM entries WHERE deleted_by IS NOT NULL')->fetch_row()[0] === '0',
+        'an administrator restores it and the removal leaves no trace'
+    );
     trash_soft_delete_thread($db, 'trash-root', $reply_id, 'admin');
     $refused = false;
     try {
@@ -281,6 +294,46 @@ try {
     );
     $checkCounters();
 
+    // Migration 0011 on an installation that already had threads in its trash.
+    $db->query('ALTER TABLE entries DROP COLUMN deleted_by, ADD INDEX idx_entries_date (`date`)');
+    $db->query('ALTER TABLE users DROP COLUMN mfa_last_step');
+    foreach (['mod' => 'by a moderator', 'own' => 'by the author', 'unknown' => 'without a record'] as $case => $text) {
+        trash_insert_entry($db, $case, null, $case, 0, $owner_id, $owner_name, $text);
+    }
+    trash_insert_entry($db, 'mod-reply', 'mod', 'mod', 1, $reply_id, $reply_name, 'reply');
+    $db->query("UPDATE entries SET deleted_at = NOW() WHERE id IN ('mod', 'mod-reply', 'own', 'unknown')");
+    // The latest removal counts: 'own' was restored after the first one.
+    foreach ([['mod', $owner_id], ['own', $reply_id], ['mod', $reply_id], ['own', $owner_id]] as [$target, $actor]) {
+        $db->query("INSERT INTO audit_log (actor_id, action, target) VALUES ({$actor}, 'entry.trash', '{$target}')");
+    }
+    $expected = ['mod' => $reply_id, 'mod-reply' => $reply_id, 'own' => $owner_id, 'unknown' => null];
+    foreach ([
+        'the migration takes the actor of trashed threads from the audit log',
+        'the migration can run again',
+        'the migration resumes after an interruption',
+    ] as $run => $message) {
+        if ($run === 2) {
+            $db->query('ALTER TABLE entries DROP COLUMN deleted_by');
+        }
+        $db->query("DELETE FROM schema_migrations WHERE version = '0011_trash_actor_and_totp_step'");
+        schema_apply_migrations($db, __DIR__ . '/../database/migrations');
+        $actors = $db->query('SELECT id, deleted_by FROM entries WHERE deleted_at IS NOT NULL ORDER BY id');
+        $actors = array_column($actors->fetch_all(MYSQLI_ASSOC), 'deleted_by', 'id');
+        trash_assert(
+            array_map(static fn (?string $actor): ?int => $actor === null ? null : (int) $actor, $actors) === $expected,
+            $message
+        );
+    }
+    $columns = $db->query(
+        "SELECT COUNT(*) FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'mfa_last_step'"
+    )->fetch_row()[0];
+    $indexes = $db->query(
+        "SELECT COUNT(*) FROM information_schema.STATISTICS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'entries' AND INDEX_NAME = 'idx_entries_date'"
+    )->fetch_row()[0];
+    trash_assert((int) $columns === 1 && (int) $indexes === 0, 'the migration leaves the current schema');
+
     $db->close();
     $admin->query("DROP DATABASE `{$name}`");
 } catch (mysqli_sql_exception | RuntimeException $exception) {
@@ -294,4 +347,4 @@ try {
     trash_fail($exception->getMessage());
 }
 
-echo "Trash integration passed: thread soft-delete, restore, purge guards, retention and counters.\n";
+echo "Trash integration passed: thread soft-delete, restore, purge guards, retention, counters and migration 0011.\n";

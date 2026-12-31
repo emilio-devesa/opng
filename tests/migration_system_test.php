@@ -66,6 +66,11 @@ expect_migration(
     'the password-reset token index migration is present and recognized',
     $failures
 );
+expect_migration(
+    array_key_exists('0011_trash_actor_and_totp_step', $migrations),
+    'the trash actor and TOTP step migration is present and recognized',
+    $failures
+);
 $mfa_migration = file_get_contents($migrations['0007_admin_mfa'] ?? '');
 expect_migration(
     is_string($mfa_migration)
@@ -108,6 +113,18 @@ expect_migration(
         && str_contains($reset_index_migration, 'idx_users_reset_token')
         && str_contains($reset_index_migration, 'ADD INDEX idx_users_reset_token (reset_token)'),
     'the reset-token migration adds the lookup index idempotently',
+    $failures
+);
+$trash_actor_migration = file_get_contents($migrations['0011_trash_actor_and_totp_step'] ?? '');
+expect_migration(
+    is_string($trash_actor_migration)
+        && str_contains($trash_actor_migration, 'information_schema.COLUMNS')
+        && str_contains($trash_actor_migration, 'information_schema.STATISTICS')
+        && str_contains($trash_actor_migration, 'ADD COLUMN deleted_by INT NULL')
+        && str_contains($trash_actor_migration, 'DROP INDEX idx_entries_date')
+        && str_contains($trash_actor_migration, 'ADD COLUMN mfa_last_step INT UNSIGNED NULL')
+        && substr_count($trash_actor_migration, "CONCAT('ALTER TABLE entries '") === 1,
+    'the trash actor migration rebuilds the entries table at most once and is re-runnable',
     $failures
 );
 $storage_counters_migration = file_get_contents($migrations['0005_storage_counters'] ?? '');

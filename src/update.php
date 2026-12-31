@@ -12,6 +12,7 @@ require("includes/user_quota.php");
 require("includes/admin_metrics.php");
 require("includes/account_role.php");
 require_once("includes/entry_access.php");
+require_once("includes/audit_log.php");
 
 // ------------------ Security validations ------------------
 if (
@@ -78,6 +79,12 @@ $db = db_connect();
 if (!$db) {
     opng_error_redirect('error_database_unavailable');
 }
+// db_connect() may have revoked a stale session.
+['id' => $current_user_id, 'role' => $user_role] = current_viewer($db);
+if ($current_user_id === null) {
+    $db->close();
+    opng_error_redirect('error_sign_in_to_edit');
+}
 
 // Hashing is expensive, so prepare it before the transaction and outside every
 // lock. This preflight only decides whether the request is worth hashing:
@@ -85,10 +92,8 @@ if (!$db) {
 // must be a thread root. Authorization and the final state are revalidated
 // inside the locked transaction (P02).
 $protection_hash = null;
-$preflightUser = http_positive_integer($_SESSION['user_id'] ?? null);
-$preflightRole = is_string($_SESSION['role'] ?? null) ? $_SESSION['role'] : 'guest';
 $preflight = $db->prepare('SELECT user_id, depth FROM entries WHERE id = ?');
-if ($preflight && $preflightUser !== null) {
+if ($preflight) {
     $preflight->bind_param('s', $id);
     $preflight->execute();
     $preflightResult = $preflight->get_result();
@@ -102,8 +107,8 @@ if ($preflight && $preflightUser !== null) {
         && (int) ($preflightRow['depth'] ?? 0) === 0
         && $protection_password !== ''
         && paste_owner_can_manage(
-            $preflightUser,
-            $preflightRole,
+            $current_user_id,
+            $user_role,
             $preflightRow['user_id'] !== null ? (int) $preflightRow['user_id'] : null
         )
     ) {
@@ -169,7 +174,7 @@ try {
 
     // The entry is the last resource in the global lock order.
     $stmt = $db->prepare(
-        'SELECT user_id, parent_id, root_id, depth, visibility, expires_at, protection_hash,
+        'SELECT user_id, parent_id, root_id, depth, visibility, expires_at, deleted_at, protection_hash,
                 OCTET_LENGTH(text) AS text_bytes
          FROM entries WHERE id = ? FOR UPDATE'
     );
@@ -184,7 +189,9 @@ try {
     $stmt->close();
     $stmt = null;
 
-    if (!$entry) {
+    // A trashed or expired paste answers like the view page: it does not exist
+    // any more, not even for its author (SEC-33).
+    if (!$entry || entry_is_deleted($entry) || entry_is_expired($entry)) {
         $db->rollback();
         $transaction_started = false;
         $db->close();
@@ -196,17 +203,7 @@ try {
     }
 
     // Check permissions: admin or paste owner
-    $user_role = refresh_account_role($db) ?? 'guest';
-    $current_id = $_SESSION['user_id'];
-
-    $current_user_id = http_positive_integer($current_id);
-    if ($current_user_id === null) {
-        $db->rollback();
-        $transaction_started = false;
-        $db->close();
-        opng_error_redirect('error_sign_in_to_edit');
-    }
-    if (!paste_owner_can_manage($current_user_id, (string) $user_role, $owner_id)) {
+    if (!paste_owner_can_manage($current_user_id, $user_role, $owner_id)) {
         $db->rollback();
         $transaction_started = false;
         $db->close();
@@ -313,6 +310,10 @@ try {
     }
     $transaction_started = false;
     opng_instrument_transaction_end('commit');
+    // Changing somebody else's content leaves a trace (SEC-34).
+    if ($owner_id !== $current_user_id) {
+        audit_log_record($db, $current_user_id, 'entry.update', $id);
+    }
     // Text bytes, language and topic may have changed.
     admin_metrics_invalidate($db);
 } catch (mysqli_sql_exception | RuntimeException $exception) {

@@ -63,11 +63,8 @@ if (!$db) {
     opng_error_redirect('error_database_unavailable');
 }
 
-// db_connect() has already validated the session. Guests get no identity;
-// signed-in users see their own private entries and administrators see all.
-$viewer_role = refresh_account_role($db);
-$viewer_id = $viewer_role === null ? null : http_positive_integer($_SESSION['user_id'] ?? null);
-$viewer_role ??= 'guest';
+// Signed-in users see their own private entries and administrators see all.
+['id' => $viewer_id, 'role' => $viewer_role] = current_viewer($db);
 
 $listing = build_listing_query(
     $search_expression,

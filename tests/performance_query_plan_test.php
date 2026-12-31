@@ -179,7 +179,7 @@ try {
 
     $date_plan = $listing_plans['date'];
     if (
-        !in_array($date_plan['key'] ?? null, ['idx_entries_cursor', 'idx_entries_date', 'idx_entries_deleted'], true)
+        !in_array($date_plan['key'] ?? null, ['idx_entries_cursor', 'idx_entries_deleted'], true)
         || str_contains(strtolower((string) ($date_plan['Extra'] ?? '')), 'filesort')
     ) {
         throw new RuntimeException('Cursor listing did not use a date index without filesort.');
@@ -216,7 +216,7 @@ try {
     $api_plan = $api_explain->get_result()->fetch_assoc();
     $api_explain->close();
     if (
-        !in_array($api_plan['key'] ?? null, ['idx_entries_cursor', 'idx_entries_date', 'idx_entries_deleted'], true)
+        !in_array($api_plan['key'] ?? null, ['idx_entries_cursor', 'idx_entries_deleted'], true)
         || str_contains(strtolower((string) ($api_plan['Extra'] ?? '')), 'filesort')
     ) {
         throw new RuntimeException('The API v2 cursor listing did not use a date index without filesort.');
@@ -232,7 +232,7 @@ try {
     $viewer_plan = $viewer_explain->get_result()->fetch_assoc();
     $viewer_explain->close();
     if (
-        !in_array($viewer_plan['key'] ?? null, ['idx_entries_cursor', 'idx_entries_date', 'idx_entries_deleted'], true)
+        !in_array($viewer_plan['key'] ?? null, ['idx_entries_cursor', 'idx_entries_deleted'], true)
         || str_contains(strtolower((string) ($viewer_plan['Extra'] ?? '')), 'filesort')
     ) {
         throw new RuntimeException('The signed-in listing lost its date index or required a filesort.');

@@ -559,7 +559,6 @@ try {
     echo "OK: table audit_log\n";
 
     $required_indexes = [
-        'idx_entries_date' => 'CREATE INDEX `idx_entries_date` ON entries (`date`)',
         'idx_entries_cursor' => 'CREATE INDEX `idx_entries_cursor` ON entries (`date`, `id`)',
         'idx_entries_user' => 'CREATE INDEX `idx_entries_user` ON entries (`user_id`)',
         'idx_entries_topic' => 'CREATE INDEX `idx_entries_topic` ON entries (`topic`, `id`)',

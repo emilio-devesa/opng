@@ -22,6 +22,7 @@ if (!$db) {
     opng_error_redirect('error_database_unavailable', '../error.php');
 }
 $user_id = require_authenticated_user();
+$is_admin = refresh_account_role($db) === 'admin';
 $threads = trash_list_threads($db, $user_id);
 $db->close();
 
@@ -66,12 +67,16 @@ require(__DIR__ . '/../includes/layout_header.php');
                         <td><?php echo opng_datetime_html($thread['deleted_at']); ?></td>
                         <td><?php echo (int) $thread['entries']; ?></td>
                         <td>
+                            <?php if (!$is_admin && !trash_author_can_restore($thread, $user_id)): ?>
+                            <span data-i18n="trash_removed_by_admin">Removed by an administrator. Only an administrator can restore it.</span>
+                            <?php else: ?>
                             <form method="post" action="trash_action.php" class="inline-form">
                                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
                                 <input type="hidden" name="action" value="restore">
                                 <input type="hidden" name="input_ID" value="<?php echo htmlspecialchars($thread['id'], ENT_QUOTES, 'UTF-8'); ?>">
                                 <button type="submit" data-i18n="trash_restore">Restore</button>
                             </form>
+                            <?php endif; ?>
                         </td>
                     </tr>
                 <?php endforeach; ?>
