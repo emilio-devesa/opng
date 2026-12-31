@@ -22,6 +22,10 @@
     --font-mono: "SFMono-Regular", ui-monospace, "JetBrains Mono", Menlo, Consolas,
         "Liberation Mono", monospace;
 
+    /* Text of the form fields; touch screens use a larger one (UX-28). */
+    --field-text: 0.95rem;
+    --field-text-small: 0.9rem;
+
     --bg: #f5f7fb;
     --surface: #ffffff;
     --surface-2: #eef2f8;
@@ -297,7 +301,7 @@ form.search-form input[type="text"] {
     flex: 1;
     max-width: 360px;
     padding: 0.5rem 0.75rem;
-    font-size: 0.9rem;
+    font-size: var(--field-text-small);
 }
 
 form.search-form .search-input-wrap {
@@ -878,7 +882,7 @@ select,
 textarea {
     width: 100%;
     font: inherit;
-    font-size: 0.95rem;
+    font-size: var(--field-text);
     color: var(--text);
     background: var(--surface);
     border: 1px solid var(--border);
@@ -905,7 +909,7 @@ textarea {
 
 textarea[name="input_text"] {
     font-family: var(--font-mono);
-    font-size: 0.9rem;
+    font-size: var(--field-text-small);
 }
 
 .auth-page {
@@ -2709,6 +2713,14 @@ footer .back-to-top:hover {
 /* ========================= */
 /* RESPONSIVE */
 /* ========================= */
+/* Below 16px, an iPhone enlarges the page when a field takes the focus. */
+@media (pointer: coarse) {
+    :root {
+        --field-text: 1rem;
+        --field-text-small: 1rem;
+    }
+}
+
 @media (max-width: 720px) {
     #Content {
         padding: 1.5rem 0.9rem 2rem;

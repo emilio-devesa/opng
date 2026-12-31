@@ -66,6 +66,7 @@
 - **UX-23:** the spoken CAPTCHA is read in the language of the page. Changing the challenge no longer reloads the form.
 - **UX-25:** copying works over plain HTTP. If the browser does not allow it, the code is selected and the message gives the keyboard shortcut.
 - **UX-27:** the command in the sample-data dialog can be read in the light theme.
+- **UX-28:** the text of the fields is larger on touch screens. An iPhone enlarged the whole page when a field was touched, and the page no longer fitted the screen.
 - **PERF-21:** the highlighter is downloaded once, with the version in its address, so an update does not leave the old one in the browser cache.
 - **PERF-23:** reading does not start a session. The home page, the pastes and the error pages send no cookie to visitors who do not have one, so crawlers no longer fill the session directory, which is in memory in the container.
 - **HYG-22:** a class name after `new` is highlighted as a class in PHP code. The bundled highlighter had lost two characters since 1.0.0; it is now rebuilt from its package.

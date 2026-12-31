@@ -6,7 +6,8 @@
 //   - html-validate over the rendered document;
 //   - axe-core with the WCAG 2.x rule sets;
 //   - a single visible <h1> per page;
-//   - no page wider than the screen.
+//   - no page wider than the screen;
+//   - on the phone, no field that makes an iPhone enlarge the page.
 // It also checks that the administration forms do not need JavaScript.
 //
 // Serious and critical axe violations fail the job. HTML validation errors
@@ -38,10 +39,10 @@ const pages = [
 // The SSR transform rebuilds the DOM, so a broken locale must fail too.
 const locales = ["en", "es"];
 
-// The phone is the narrowest screen of WCAG 1.4.10 and uses the dark theme.
+// The phone has the narrowest screen of WCAG 1.4.10 and uses the dark theme.
 const devices = [
     { name: "desktop", options: {} },
-    { name: "phone", options: { viewport: { width: 320, height: 640 }, colorScheme: "dark" } },
+    { name: "phone", options: { viewport: { width: 320, height: 640 }, hasTouch: true, colorScheme: "dark" } },
 ];
 const runs = locales.flatMap((locale) => devices.map((device) => [locale, device]));
 
@@ -74,6 +75,16 @@ async function checkWidth(page, name) {
     });
     if (content > screen) {
         fail(`${name}: the page is ${content}px wide on a ${screen}px screen`);
+    }
+}
+
+// Safari enlarges the page when a field below 16px takes the focus (UX-28).
+async function checkFieldText(page, name) {
+    const small = await page.$$eval("input:not([type=hidden], [type=checkbox], [type=radio]), select, textarea", (fields) =>
+        fields.filter((field) => parseFloat(getComputedStyle(field).fontSize) < 16).map((field) => field.id || field.name)
+    );
+    if (small.length > 0) {
+        fail(`${name}: fields with text below 16px: ${small.join(", ")}`);
     }
 }
 
@@ -131,6 +142,9 @@ try {
             }
 
             await checkWidth(page, label(target));
+            if (device.options.hasTouch) {
+                await checkFieldText(page, label(target));
+            }
 
             const axeResults = await new AxeBuilder({ page })
                 .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])

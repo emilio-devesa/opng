@@ -313,7 +313,10 @@ marks the document with `has-scripts`. Without that class `main.css` shows every
 `<dialog>` as part of the page, so its form works when scripts do not run
 (UX-17). A page must not be wider than a 320px screen: tables scroll inside
 `.table-scroll`, which is a named, focusable `<section>` when nothing inside it
-can take the focus (UX-14, UX-18). `tools/a11y_check.mjs` checks all of this.
+can take the focus (UX-14, UX-18). On touch screens the text of a field must be
+at least 16px, set by the `--field-text` tokens: below that, an iPhone enlarges
+the page when the field takes the focus (UX-28). `tools/a11y_check.mjs` checks
+all of this.
 
 ## Regression coverage
 
