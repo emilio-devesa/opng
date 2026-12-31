@@ -7,6 +7,14 @@ updates:
     groups:
       actions:
         patterns: ['*']
+  # The base image, pinned by digest. A new PHP branch is a decision, not an update.
+  - package-ecosystem: docker
+    directory: /deploy/apple-container
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: php
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
   - package-ecosystem: composer
     directory: /
     schedule:

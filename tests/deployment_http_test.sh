@@ -57,6 +57,7 @@ wait_for "$engine" exec "$db" healthcheck.sh --connect --innodb_initialized
     printf "CREATE DATABASE opng; USE opng; CREATE USER 'fixture'@'%%' IDENTIFIED BY '%s';\n" "$pw"
     echo "GRANT SELECT, INSERT, UPDATE, DELETE ON opng.* TO 'fixture'@'%';"
     cat database/schema.sql
+    echo "DELETE FROM schema_migrations WHERE version = '0012_orphan_threads';"
 } | "$engine" exec -i "$db" sh -c 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" exec mariadb -uroot'
 printf 'OPNG_DB_HOST=%s\nOPNG_DB_USER=fixture\nOPNG_DB_NAME=opng\nOPNG_DB_PASS=%s\nOPNG_MFA_KEY=%s\nOPNG_DEV_RESET=1\n' \
     "$db" "$pw" "$(openssl rand -base64 32)" > "$d/web.env"
@@ -73,6 +74,12 @@ healthy "$image"
     curl -fsS http://127.0.0.1:8080/ | grep -q "<title"'
 "$engine" stop "$image" >/dev/null
 echo "PASS: the image starts as www-data with a read-only root filesystem"
+"$engine" logs "$image" 2>&1 | grep -q 'WARNING: the database lacks 0012_orphan_threads' || {
+    echo 'FAIL: starting without a migration gives no warning' >&2
+    exit 1
+}
+echo "INSERT INTO opng.schema_migrations (version) VALUES ('0012_orphan_threads');" \
+    | "$engine" exec -i "$db" sh -c 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" exec mariadb -uroot'
 
 # 2. A derived image adds Apache and a classic Nginx next to the container one.
 mkdir "$d/build"
@@ -92,6 +99,10 @@ cp tests/deployment_http_test.py tests/deployment_http_fixture.sh "$d/build/"
 "$engine" build -t "$id:fixture" -f "$d/build/Containerfile" "$d/build" >/dev/null
 "$engine" run -d --name "$app" --network "$id" --env-file "$d/web.env" --tmpfs /run "$id:fixture" >/dev/null
 healthy "$app"
+if "$engine" logs "$app" 2>&1 | grep 'WARNING: the database lacks'; then
+    echo 'FAIL: starting with every migration gives a warning' >&2
+    exit 1
+fi
 "$engine" exec --user root "$app" sh /opt/opng-test/deployment_http_fixture.sh
 "$engine" exec "$app" env OPNG_TEST_ALLOW_DATABASE_FIXTURES=1 \
     python3 /opt/opng-test/deployment_http_test.py exercise /tmp/evidence

@@ -60,6 +60,20 @@ def supervisor(action):
     subprocess.run(["supervisorctl", "-c", "/etc/supervisord.conf", action, "php-fpm"], check=True)
 
 
+def code_is_read_only():
+    """OPS-06: www-data owned the code that it runs. This container is writable."""
+    root = Path("/var/www/opng")
+    paths = [root, *root.rglob("*")]
+    writable = [str(path) for path in paths if os.access(path, os.W_OK)]
+    assert os.geteuid() != 0 and len(paths) > 100 and not writable, (len(paths), writable[:5])
+    report = json.loads(subprocess.run(["php", "tools/doctor.php", "--json"], cwd=root, text=True,
+                                       stdout=subprocess.PIPE).stdout)
+    states = {check["id"]: check["status"] for check in report["checks"]}
+    for check in ("php_version", "php_extensions", "config_file", "database_connection", "database_account",
+                  "schema_version", "mfa_key"):
+        assert states[check] == "ok", (check, report["checks"])
+
+
 def profiles():
     """Every profile sends each security header once and hides internal files."""
     for port in (APACHE, APACHE_WITHOUT_HTACCESS, NGINX, CONTAINER):
@@ -187,6 +201,8 @@ if __name__ == "__main__":
     if sys.argv[1] == "check" and len(sys.argv) >= 4:
         check(Path(sys.argv[2]), sys.argv[3:])
     elif sys.argv[1] == "exercise" and os.getenv("OPNG_TEST_ALLOW_DATABASE_FIXTURES") == "1":
+        code_is_read_only()
+        print("PASS: www-data cannot change the code and the doctor approves the image")
         profiles()
         print("PASS: single security headers and hidden internals on every profile")
         exercise(Path(sys.argv[2]))

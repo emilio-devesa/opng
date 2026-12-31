@@ -10,7 +10,9 @@
 # The image never contains secrets or src/config.php: configuration arrives
 # through OPNG_* environment variables and config.example.php.
 
-FROM php:8.3-fpm-alpine AS app
+# The digest fixes the exact base image, so that two builds of a version start
+# from the same files. Dependabot proposes its updates (OPS-06).
+FROM php:8.3.38-fpm-alpine@sha256:2034c02a428d1d63db405617ee61a5c2d8562fbecd4b05782c6324c87f2d2939 AS app
 
 RUN apk add --no-cache \
         nginx \
@@ -53,6 +55,9 @@ COPY deploy/apple-container/healthcheck.sh /usr/local/bin/healthcheck.sh
 # (www.conf, docker.conf and zz-docker.conf) so only the constrained [opng]
 # pool listens on 9000.
 #
+# The code belongs to root: www-data can read it but not change it, even when
+# the container runs without --read-only.
+#
 # Docker mounts every --tmpfs as root, with the mode that its directory has in
 # the image: the ones that www-data needs must be writable by all, as /tmp is.
 RUN rm -f /usr/local/etc/php-fpm.d/www.conf \
@@ -61,9 +66,11 @@ RUN rm -f /usr/local/etc/php-fpm.d/www.conf \
     && rm -f /var/www/opng/src/config.php /var/www/opng/tools/seed.php \
     && cp /var/www/opng/src/config.example.php /var/www/opng/src/config.php \
     && chmod 0755 /usr/local/bin/entrypoint.sh /usr/local/bin/healthcheck.sh \
-    && chmod 0600 /var/www/opng/src/config.php \
+    && chmod -R u=rwX,go=rX /var/www/opng \
+    && chown root:www-data /var/www/opng/src/config.php \
+    && chmod 0640 /var/www/opng/src/config.php \
     && mkdir -p /run/nginx /var/lib/nginx/logs /var/lib/php/sessions /backups \
-    && chown -R www-data:www-data /var/www/opng /run/nginx /var/lib/php/sessions /var/lib/nginx /backups \
+    && chown -R www-data:www-data /run/nginx /var/lib/php/sessions /var/lib/nginx /backups \
     && chmod 1777 /run /var/lib/nginx /var/lib/php/sessions
 
 # Run the entrypoint and every service as www-data. Apple Container creates the

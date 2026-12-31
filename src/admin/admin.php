@@ -786,6 +786,7 @@ require(__DIR__ . "/../includes/layout_header.php");
     <fieldset class="admin-db-section">
         <legend data-i18n="admin_db_actions">Database Actions</legend>
         <div class="admin-db-cards">
+            <?php if (@is_file(__DIR__ . '/../../tools/seed.php')): // Published versions do not include it (HYG-20). ?>
             <article class="admin-db-card">
                 <h2 data-i18n="admin_seed_button">Load sample data</h2>
                 <p class="form-help" data-i18n="admin_seed_warning">Sample data is loaded manually from the command line.</p>
@@ -803,6 +804,7 @@ require(__DIR__ . "/../includes/layout_header.php");
                     </dialog>
                 </form>
             </article>
+            <?php endif; ?>
 
             <article class="admin-db-card">
                 <h2 data-i18n="admin_download_backup">Download backup</h2>
@@ -866,7 +868,7 @@ require(__DIR__ . "/../includes/layout_header.php");
                     <dialog id="admin-delete-database-dialog" class="admin-action-dialog" aria-labelledby="admin-delete-database-dialog-title">
                         <h2 id="admin-delete-database-dialog-title" data-i18n="admin_delete_database">Delete database completely</h2>
                         <p data-i18n="admin_delete_database_warning">This operation is manual and irreversible.</p>
-                        <p data-i18n="admin_delete_database_reason">The web application deliberately has no permission to drop its database. Use MAMP's database administration tool instead; do not grant DROP privileges to the runtime account.</p>
+                        <p data-i18n="admin_delete_database_reason">The web application deliberately has no permission to drop its database. Use your database administration tool instead; do not grant DROP privileges to the runtime account.</p>
                         <div class="admin-dialog-actions">
                             <button type="button" data-admin-dialog-close data-i18n="cancel">Cancel</button>
                             <button type="submit" data-i18n="admin_view_instructions">View instructions</button>

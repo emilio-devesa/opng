@@ -59,7 +59,6 @@ foreach (['entrypoint.sh', 'healthcheck.sh', 'start.sh', 'stop.sh', 'backup.sh',
 
 $dockerfile = container_file($container . '/Containerfile', $failures);
 foreach ([
-    'FROM php:8.3-fpm-alpine',
     'nginx',
     'supervisor',
     'mariadb-client',
@@ -73,7 +72,8 @@ foreach ([
     '/usr/local/etc/php-fpm.d/zz-docker.conf',
     'rm -f /var/www/opng/src/config.php',
     'cp /var/www/opng/src/config.example.php /var/www/opng/src/config.php',
-    'chmod 0600 /var/www/opng/src/config.php',
+    'chown root:www-data /var/www/opng/src/config.php',
+    'chmod 0640 /var/www/opng/src/config.php',
     '/var/lib/nginx/logs',
     'USER www-data',
     'EXPOSE 8080',
