@@ -90,7 +90,7 @@
 ### Continuous integration
 - **CI-03:** one pipeline publishes a version: tests, classic archives, container image and, only at the end, the GitHub Release with every file. `latest` never moves backwards. Run it again from a tag to rebuild that version; it replaces the manual *Release assets* workflow.
 - **CI-04:** CI builds and starts the image on `linux/amd64` and `linux/arm64`, and sends the same requests through Apache, Nginx and the container.
-- **CI-05:** external actions are pinned to a commit, only the publishing jobs get write permissions, and Dependabot proposes updates every month.
+- **CI-05:** external actions are pinned to a commit, only the publishing jobs get write permissions, and Dependabot proposes updates: every week for the base image and every month for the rest.
 - **CI-07:** every job has a time limit, and the syntax check also covers the tests.
 - **HYG-18:** a new HTTP suite submits the forms exactly as visitors receive them. The accessibility check also covers a phone, the editor, the searches and the audit log.
 - `tests/release_contract_test.php` compares `composer.json`, the CI matrix, the image and the guides with the platform, the version and the settings that the code declares.
