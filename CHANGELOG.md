@@ -1,7 +1,7 @@
 # Open Pastebin NG - Changelog
 ============================
 
-## Version 1.5.0 (unreleased)
+## Version 1.5.0 (2026-12-31)
 
 ### Supported platform
 - **CI-06:** PHP 8.3 and MySQL 8.4 or MariaDB 11 are the minimum. PHP 8.2, MySQL 5.7 and 8.0 and MariaDB 10 are no longer accepted: the installer and the migrations stop before they change anything, and the doctor reports it. The `mbstring` and `openssl` extensions, which were already needed, are now declared. `docs/UPGRADING.md` explains the order: first the platform, then OPNG.
