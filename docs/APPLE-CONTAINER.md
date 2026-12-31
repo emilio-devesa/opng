@@ -128,7 +128,8 @@ container logs opng-db
 
 The health endpoint returns `200 {"status":"ok"}` when the database, schema
 and storage headroom are usable. It returns `503` without leaking credentials
-or internals. The schema version is only included when the request sends the
+or internals. From 90% of the storage quota the answer adds `"storage":"low"`,
+still with `200`. The schema version is only included when the request sends the
 optional `OPNG_HEALTHZ_DETAIL_TOKEN` as a bearer token; the container
 healthcheck does not need it.
 
