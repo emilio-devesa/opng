@@ -323,24 +323,24 @@ licenses. Some of them, such as BusyBox, `apk-tools` and the MariaDB client, are
 under the GPL, so whoever redistributes the image must also give access to
 their source code.
 
-List each package with its version, license, source package and the commit of
-the recipe that Alpine used to build it:
+Every release after 1.5.1 attaches that source code: `opng-app-VERSION-sources.tar`,
+with its checksum in `SHA256SUMS-sources`. It has the Alpine recipe, the patches
+and the original source files of each package under the GPL, LGPL or MPL, for
+both architectures, and the list of all the packages of the image. If you
+redistribute the image, keep that file with it.
+
+To make the same archive for your own image or for an earlier version:
 
 ```bash
-container run --rm --entrypoint awk ghcr.io/OWNER/opng:1.5.1 -F: \
-  '/^[PVLoc]:/ { v[$1] = substr($0, 3) } /^$/ { print v["P"], v["V"], "|", v["L"], "|", v["o"], v["c"]; split("", v) }' \
-  /lib/apk/db/installed
+./deploy/apple-container/sources.sh --engine container ghcr.io/OWNER/opng:1.5.1 opng-sources.tar
 ```
 
-With those values:
+It downloads about 350 MB. With Docker, leave `--engine` out; the image must be
+available for both architectures.
 
-- **Recipe and patches:** `https://gitlab.alpinelinux.org/alpine/aports/-/tree/COMMIT/main/SOURCE_PACKAGE`
-  (some packages are in `community` instead of `main`).
-- **Original source code:** the `source=` line of that recipe, which Alpine also
-  keeps in `https://distfiles.alpinelinux.org/distfiles/`.
-- **PHP:** its source code is in the image, in `/usr/src/php.tar.xz`. The
-  [recipe](https://github.com/docker-library/php) is the one of the official
-  PHP image.
+The source code of PHP is in the image, in `/usr/src/php.tar.xz`. The
+[recipe](https://github.com/docker-library/php) is the one of the official PHP
+image.
 
 The SBOM attached to the registry image has the same list of packages.
 

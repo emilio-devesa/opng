@@ -59,5 +59,10 @@ Container image
 ---------------
 
 The container image also contains PHP and Alpine Linux packages, which are
-separate programs with their own licenses. docs/APPLE-CONTAINER.md, in the
-repository above, explains how to list them and where their source code is.
+separate programs with their own licenses. The source code of the ones under the
+GPL, LGPL or MPL is published with each release after 1.5.1:
+
+  https://github.com/emilio-devesa/opng/releases
+
+docs/APPLE-CONTAINER.md, in the repository above, explains how to collect it for
+any other image.

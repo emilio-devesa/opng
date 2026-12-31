@@ -1,8 +1,9 @@
 name: Release
 
 # The only publishing pipeline. A version tag runs the full test suite, then the
-# classic archives, then the container image, and only then creates the GitHub
-# Release with every file. Nothing is announced when a step fails.
+# classic archives, then the container image, then the source code of the GPL
+# programs of that image, and only then creates the GitHub Release with every
+# file. Nothing is announced when a step fails.
 #
 # To rebuild a published version, run this workflow from its tag, for example
 # `gh workflow run release.yml --ref v1.5.1`. Never move a published tag.
@@ -25,10 +26,13 @@ jobs:
     name: Check the release tag
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      version: ${{ steps.check.outputs.version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Verify that the tag matches OPNG_VERSION and the changelog
+        id: check
         run: |
           set -euo pipefail
           if [ "$GITHUB_REF_TYPE" != tag ]; then
@@ -44,6 +48,7 @@ jobs:
             echo "::error::CHANGELOG.md has no dated section for version $declared"
             exit 1
           fi
+          echo "version=$declared" >> "$GITHUB_OUTPUT"
 
   ci:
     name: Full CI gate
@@ -151,9 +156,18 @@ jobs:
       contents: read
       packages: write
 
+  sources:
+    name: Image source code
+    needs: [version, container]
+    uses: ./.github/workflows/sources.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+    permissions:
+      contents: read
+
   publish:
     name: Publish the GitHub Release
-    needs: [classic, container]
+    needs: [classic, container, sources]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -173,7 +187,7 @@ jobs:
 
       - name: Verify the checksums
         working-directory: dist
-        run: sha256sum --check --strict SHA256SUMS SHA256SUMS-containers
+        run: sha256sum --check --strict SHA256SUMS SHA256SUMS-containers SHA256SUMS-sources
 
       # Rebuilding an old version must not move `latest` backwards.
       - name: Check whether this is the newest version
