@@ -74,8 +74,8 @@
           <a class="button ghost" href="#quick-start">Get started</a>
         </div>
         <dl class="hero-stats">
-          <div><dt>Runtime</dt><dd>PHP 8.2+</dd></div>
-          <div><dt>Database</dt><dd>MySQL 8 / MariaDB 11</dd></div>
+          <div><dt>Runtime</dt><dd>PHP 8.3+</dd></div>
+          <div><dt>Database</dt><dd>MySQL 8.4 / MariaDB 11</dd></div>
           <div><dt>License</dt><dd>GPL</dd></div>
         </dl>
       </div>
@@ -133,7 +133,7 @@
             <svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/></svg>
           </span>
           <h3>Portable backups</h3>
-          <p>Bounded SQL dumps from the admin panel or CLI, plus external S3-compatible backups with checksums, retention and optional AES-256-GCM encryption.</p>
+          <p>Bounded SQL dumps from the admin panel or CLI. Scheduled copies go to a mounted directory, with checksums, retention and optional AES-256-GCM encryption, or to S3-compatible storage, where v1.4.0 uploads them unencrypted.</p>
         </article>
 
         <article class="feature">
@@ -256,11 +256,11 @@ sh quick-start.sh apple</code></pre>
       </div>
 
       <div class="requirements">
-        <p>Open <a href="http://127.0.0.1:8080">127.0.0.1:8080</a>, sign in as <code>admin@example.test</code> using <code>opng-local/admin-password</code>, and enroll your authenticator. Keep the generated files private and outside the web root. For another classic session, load <code>runtime.env</code> with <code>set -a; . ./runtime.env; set +a</code> from <code>opng-local</code> before starting PHP.</p>
+        <p>Open <a href="http://127.0.0.1:8080">127.0.0.1:8080</a>, sign in as <code>admin@opng.test</code> using <code>opng-local/admin-password</code>, and enroll your authenticator. Keep the generated files private and outside the web root. For another classic session, load <code>runtime.env</code> with <code>set -a; . ./runtime.env; set +a</code> from <code>opng-local</code> before starting PHP.</p>
         <h3>Requirements</h3>
         <ul>
-          <li>PHP <strong>8.2.35</strong>, <strong>8.3.36</strong>, <strong>8.4.27</strong> or <strong>8.5.12</strong> and later patch releases.</li>
-          <li>MySQL 8.0+ or MariaDB 11+ with a runtime account limited to DML privileges.</li>
+          <li>PHP <strong>8.3.36</strong>, <strong>8.4.27</strong> or <strong>8.5.12</strong>, or a later patch of the same branch, with the <code>ctype</code>, <code>dom</code>, <code>gd</code>, <code>mbstring</code>, <code>mysqli</code> and <code>openssl</code> extensions.</li>
+          <li>MySQL 8.4+ or MariaDB 11+, with a runtime account limited to DML privileges.</li>
           <li>A web server such as Nginx, Apache or PHP's built-in server for local testing.</li>
           <li>No Composer, Node or container runtime is required for the classic package.</li>
         </ul>

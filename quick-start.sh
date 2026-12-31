@@ -48,8 +48,8 @@ if [ "$mode" = classic ]; then
     cp app/src/config.example.php app/src/config.php
     (set -a; . ./installer.env; php app/tools/install.php)
     set -a; . ./runtime.env; set +a
-    OPNG_ADMIN_PASSWORD="$admin" php app/tools/create_admin.php --username=admin --email=admin@example.test --if-empty
-    echo 'Open http://127.0.0.1:8080; use admin@example.test and the password in opng-local/admin-password.'
+    OPNG_ADMIN_PASSWORD="$admin" php app/tools/create_admin.php --username=admin --email=admin@opng.test --if-empty
+    echo 'Open http://127.0.0.1:8080; use admin@opng.test and the password in opng-local/admin-password.'
     exec php -S 127.0.0.1:8080 -t app/src
 fi
 
@@ -79,5 +79,5 @@ cp runtime.env admin.env
 printf 'OPNG_ADMIN_PASSWORD=%s\n' "$admin" >> admin.env
 trap 'rm -f admin.env' EXIT
 container run --rm --network opng-net --env-file admin.env --entrypoint php opng-local:1.4.0 \
-    tools/create_admin.php --username=admin --email=admin@example.test --if-empty
-echo 'Open http://127.0.0.1:8080; use admin@example.test and the password in opng-local/admin-password.'
+    tools/create_admin.php --username=admin --email=admin@opng.test --if-empty
+echo 'Open http://127.0.0.1:8080; use admin@opng.test and the password in opng-local/admin-password.'
