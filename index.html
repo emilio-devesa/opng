@@ -58,7 +58,7 @@
   <section class="hero">
     <div class="wrap hero-grid">
       <div class="hero-copy">
-        <p class="badge"><span class="badge-dot" aria-hidden="true"></span> v1.4.0 · Stable release</p>
+        <p class="badge"><span class="badge-dot" aria-hidden="true"></span> v1.5.0 · Stable release</p>
         <h1>Share text and code.<br><span class="accent">Own the server.</span></h1>
         <p class="lead">
           Open Pastebin NG is a lightweight, self-hosted pastebin for teams and
@@ -109,7 +109,7 @@
             <svg viewBox="0 0 24 24"><path d="M4 4h16v12H8l-4 4z"/><path d="M8 9h8M8 12h5"/></svg>
           </span>
           <h3>Threaded replies</h3>
-          <p>Real reply threads with a History tab: chronological entries, an ancestor/current/descendant badge and a branch graph that works without JavaScript.</p>
+          <p>Real reply threads, for guests too, with a History tab: chronological entries, an ancestor/current/descendant badge and a branch graph that works without JavaScript.</p>
         </article>
 
         <article class="feature">
@@ -117,7 +117,7 @@
             <svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.4 8.4 8 9 4.6-.6 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>
           </span>
           <h3>Roles and permissions</h3>
-          <p>Admin, registered user and guest access, with optional TOTP MFA. Self-service password changes, session invalidation, rate limits and CSRF protection.</p>
+          <p>Admin, registered user and guest access, with a TOTP second factor for every administrator. Self-service password changes, session invalidation, rate limits and CSRF protection.</p>
         </article>
 
         <article class="feature">
@@ -133,7 +133,7 @@
             <svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/></svg>
           </span>
           <h3>Portable backups</h3>
-          <p>Bounded SQL dumps from the admin panel or CLI. Scheduled copies go to a mounted directory, with checksums, retention and optional AES-256-GCM encryption, or to S3-compatible storage, where v1.4.0 uploads them unencrypted.</p>
+          <p>Bounded SQL dumps from the admin panel or CLI. Scheduled copies go to a mounted directory, with retention, or to S3-compatible storage. Both have checksums and optional AES-256-GCM encryption.</p>
         </article>
 
         <article class="feature">
@@ -148,8 +148,8 @@
           <span class="feature-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24"><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/><circle cx="12" cy="12" r="4"/></svg>
           </span>
-          <h3>Light and dark themes</h3>
-          <p>A persisted theme toggle, responsive tables and reduced-motion support. No web fonts and no layout shift.</p>
+          <h3>Phones, light and dark</h3>
+          <p>It fits screens from 320 px wide and follows the theme of the system until you choose one. Reduced-motion support, no web fonts and no layout shift.</p>
         </article>
 
         <article class="feature">
@@ -189,7 +189,7 @@
             <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/></svg>
           </span>
           <h3>Trash and retention</h3>
-          <p>Thread-level trash and restore for authors and administrators, with configurable retention and a scheduled purge command.</p>
+          <p>Thread-level trash and restore for authors and administrators, with configurable retention and a scheduled purge, which can delete expired pastes too.</p>
         </article>
       </div>
     </div>
@@ -213,8 +213,8 @@
           <figcaption><strong>Read highlighted code</strong> — line numbers, visibility, code size controls, copy and owner delete actions.</figcaption>
         </figure>
         <figure class="shot">
-          <img src="assets/screenshots/opng-edit-reply-paste.jpg" width="1280" height="900" loading="lazy" alt="Editing a paste with topic, language selector and access and lifetime options">
-          <figcaption><strong>Edit or reply</strong> — adjust the topic, language and access rules in place.</figcaption>
+          <img src="assets/screenshots/opng-edit-reply-paste.jpg" width="1280" height="900" loading="lazy" alt="Editing a paste with topic, language selector and text area">
+          <figcaption><strong>Edit or reply</strong> — change the topic, language, text and access rules in place.</figcaption>
         </figure>
         <figure class="shot">
           <img src="assets/screenshots/opng-admin-panel.jpg" width="1280" height="900" loading="lazy" alt="Admin panel with tool shortcuts, metrics, language and user charts and a global storage progress bar">
@@ -229,7 +229,7 @@
       <header class="section-head">
         <p class="eyebrow">Quick start</p>
         <h2>Up and running in minutes</h2>
-        <p>Try v1.4.0 on loopback in a fresh directory. Both recipes generate private credentials, keep the MFA key across restarts and install the schema with a separate migration account.</p>
+        <p>Try v1.5.0 on loopback in a fresh directory. Both recipes generate private credentials, keep the MFA key across restarts and install the schema with a separate migration account.</p>
       </header>
 
       <div class="quick-grid">
@@ -238,7 +238,7 @@
             <h3>Classic hosting</h3>
             <button class="copy-button" type="button" data-copy-target="snippet-classic">Copy</button>
           </header>
-          <p>Start MySQL or MariaDB locally. Have PHP, the mysql client, Git and OpenSSL on PATH. Enter the database administrator password when prompted. The database <code>opng</code> must not already exist. For shared hosting, use the <a href="https://github.com/emilio-devesa/opng/blob/v1.4.0/docs/INSTALL-CLASSIC.md">classic provisioning guide</a>.</p>
+          <p>Start MySQL 8.4 or MariaDB 11 locally, or a later version. Have PHP, the mysql client, Git and OpenSSL on PATH. Enter the database administrator password when prompted. The database <code>opng</code> must not already exist. For shared hosting, use the <a href="https://github.com/emilio-devesa/opng/blob/v1.5.0/docs/INSTALL-CLASSIC.md">classic provisioning guide</a>.</p>
           <pre id="snippet-classic" tabindex="0" aria-label="Classic hosting commands"><code>curl -fsSLO https://emilio-devesa.github.io/opng/quick-start.sh
 sh quick-start.sh classic</code></pre>
         </article>
@@ -248,7 +248,7 @@ sh quick-start.sh classic</code></pre>
             <h3>Apple Container</h3>
             <button class="copy-button" type="button" data-copy-target="snippet-container">Copy</button>
           </header>
-          <p>On a Mac with Apple Container, Git and OpenSSL, use an empty installation (no existing OPNG containers, network or volumes). The <a href="./quick-start.sh">setup script</a> provisions MariaDB privately and starts the app with a DML-only account. See the <a href="https://github.com/emilio-devesa/opng/blob/v1.4.0/docs/APPLE-CONTAINER.md">container guide</a> for operating instructions.</p>
+          <p>On a Mac with Apple Container, Git and OpenSSL, use an empty installation (no existing OPNG containers, network or volumes). The <a href="./quick-start.sh">setup script</a> provisions MariaDB privately and starts the app with a DML-only account. See the <a href="https://github.com/emilio-devesa/opng/blob/v1.5.0/docs/APPLE-CONTAINER.md">container guide</a> for operating instructions.</p>
           <pre id="snippet-container" tabindex="0" aria-label="Apple Container commands"><code>container system start
 curl -fsSLO https://emilio-devesa.github.io/opng/quick-start.sh
 sh quick-start.sh apple</code></pre>
@@ -284,7 +284,7 @@ sh quick-start.sh apple</code></pre>
         </a>
         <a class="doc-card" href="https://github.com/emilio-devesa/opng/blob/main/docs/UPGRADING.md">
           <h3>Upgrading</h3>
-          <p>Back up first, then migrate from 0.9.x through 1.3.x with the versioned schema migrations.</p>
+          <p>Back up first, then migrate from 0.9.x through 1.4.x with the versioned schema migrations.</p>
           <span aria-hidden="true">Read the guide →</span>
         </a>
         <a class="doc-card" href="https://github.com/emilio-devesa/opng/blob/main/docs/BACKUP-RESTORE.md">
@@ -304,7 +304,7 @@ sh quick-start.sh apple</code></pre>
         </a>
         <a class="doc-card" href="https://github.com/emilio-devesa/opng/blob/main/CHANGELOG.md">
           <h3>Changelog</h3>
-          <p>Every release, including the v1.4.0 reset-link hardening, cursor API and non-root container.</p>
+          <p>Every release, including the v1.5.0 repairs, stricter access, UTC dates and phone support.</p>
           <span aria-hidden="true">Read the changelog →</span>
         </a>
       </div>
@@ -327,7 +327,7 @@ sh quick-start.sh apple</code></pre>
 
 <footer class="site-footer">
   <div class="wrap footer-inner">
-    <p>© 2026 Emilio Devesa · Open Pastebin NG v1.4.0</p>
+    <p>© 2026 Emilio Devesa · Open Pastebin NG v1.5.0</p>
     <nav aria-label="Footer navigation">
       <a href="https://github.com/emilio-devesa/opng">GitHub</a>
       <a href="https://github.com/emilio-devesa/opng/blob/main/LICENSE">GPL license</a>
