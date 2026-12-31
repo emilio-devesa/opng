@@ -1,4 +1,5 @@
 <?php
+
 // SPDX-License-Identifier: GPL-2.0-or-later
 // CLI-only schema installer. Create the target database and migration account
 // before running this script; runtime credentials are never used for DDL.
