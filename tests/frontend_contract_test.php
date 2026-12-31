@@ -160,10 +160,11 @@ foreach ([$root . '/src/.htaccess', $root . '/deploy/nginx/opng.conf'] as $polic
         $failures[] = "Could not read CSP configuration: {$policy_file}";
         continue;
     }
-    if (preg_match('/Content-Security-Policy[^\r\n]*unsafe-inline/i', $policy) === 1) {
+    // Nginx keeps the policy in a map, so match the policy text, not its header.
+    if (preg_match('/default-src[^\r\n]*unsafe-inline/i', $policy) === 1) {
         $failures[] = "CSP still permits unsafe-inline: {$policy_file}";
     }
-    if (preg_match("/Content-Security-Policy[^\\r\\n]*style-src 'self'; script-src 'self'/", $policy) !== 1) {
+    if (preg_match("/default-src 'self'[^\\r\\n]*style-src 'self'; script-src 'self'/", $policy) !== 1) {
         $failures[] = "CSP is missing same-origin style/script restrictions: {$policy_file}";
     }
     if (!str_contains($policy, "worker-src 'self'")) {

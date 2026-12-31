@@ -27,6 +27,21 @@ def sql(statement):
     ).stdout.strip()
 
 
+APACHE, APACHE_WITHOUT_HTACCESS, NGINX, CONTAINER = 443, 444, 8443, 8080
+POLICY = ("default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; worker-src 'self'; "
+          "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Content-Security-Policy": POLICY,
+    "Permissions-Policy": "geolocation=(), camera=(), microphone=()",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "Strict-Transport-Security": "max-age=15768000",
+}
+
+
 def request(port, path, headers=None, data=None):
     if port == 8080:
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
@@ -45,6 +60,39 @@ def supervisor(action):
     subprocess.run(["supervisorctl", "-c", "/etc/supervisord.conf", action, "php-fpm"], check=True)
 
 
+def profiles():
+    """Every profile sends each security header once and hides internal files."""
+    for port in (APACHE, APACHE_WITHOUT_HTACCESS, NGINX, CONTAINER):
+        pages = [("/", 200), ("/index.php", 200), ("/auth/login.php", 200), ("/auth/captcha.php", 200),
+                 ("/main.css", 200), ("/healthz.php", 200), ("/missing", 404), ("/missing.php", 404)]
+        if port != APACHE_WITHOUT_HTACCESS:  # API routing lives in src/api/*/.htaccess
+            pages.append(("/api/v1/entries", 401))
+        for path, expected in pages:
+            status, h, body = request(port, path)
+            assert status == expected, (port, path, status)
+            wanted = dict(SECURITY_HEADERS)
+            if path == "/healthz.php":
+                wanted["Referrer-Policy"] = "no-referrer"
+                wanted["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
+            for name, value in wanted.items():
+                assert h.get_all(name) == [value], (port, path, name, h.get_all(name))
+            if expected == 404:
+                assert b"<html" in body and b"index.php" in body, (port, path, body[:80])
+        for path in ("/includes/db.php", "/classes/", "/install.php", "/config.php", "/config.example.php",
+                     "/.htaccess", "/assets/.hidden", "/tools/doctor.php", "/database/schema.sql"):
+            status, _, body = request(port, path)
+            assert status in (403, 404), (port, path, status)
+        # Certificate renewal must keep working behind the hidden-file rule.
+        status, _, body = request(port, "/.well-known/acme-challenge/probe")
+        assert (status, body) == (200, b"acme-probe\n"), (port, status, body)
+    # The image has no front server to compress for it. Pages stay as they are.
+    gzip = {"Accept-Encoding": "gzip"}
+    for path in ("/main.css", "/assets/vendor/highlight.min.js", "/assets/lang/es.json"):
+        _, h, _ = request(CONTAINER, path, gzip)
+        assert h["Content-Encoding"] == "gzip" and "Accept-Encoding" in h["Vary"], (path, h.items())
+    assert request(CONTAINER, "/", gzip)[1]["Content-Encoding"] is None
+
+
 def exercise(evidence):
     suffix = secrets.token_hex(8)
     user = "http_" + suffix
@@ -57,7 +105,7 @@ def exercise(evidence):
     try:
         sql(f"INSERT INTO api_tokens(user_id,token_hash) VALUES ({uid},'{digest(token)}');"
             f"INSERT INTO entries(id,topic,language,text,user_id) VALUES ('{suffix}','{suffix}','text','fixture',{uid})")
-        for port in (443, 8443, 8080):
+        for port in (APACHE, NGINX, CONTAINER):
             bearer = {"Authorization": "Bearer " + token}
             for route, headers, expected in [
                 ("entries", {}, 401), ("entries?topic=" + suffix, bearer, 200),
@@ -81,7 +129,7 @@ def exercise(evidence):
             path = "/auth/reset_password.php"
             status, h, _ = request(port, path + "?token=" + marker)
             assert status == 303 and h["Location"] == "reset_password.php", (port, status)
-            assert h.get_all("Referrer-Policy")[-1] == "no-referrer", (port, h.get_all("Referrer-Policy"))
+            assert h.get_all("Referrer-Policy") == ["no-referrer"], (port, h.get_all("Referrer-Policy"))
             cookie = http.cookies.SimpleCookie()
             for value in h.get_all("Set-Cookie", []):
                 cookie.load(value)
@@ -101,7 +149,7 @@ def exercise(evidence):
         assert audit.count("auth.reset_completed") == 3 and not any(m in audit for m in markers)
         supervisor("stop")
         try:
-            for port in (443, 8443, 8080):
+            for port in (APACHE, NGINX, CONTAINER):
                 status, h, _ = request(port, "/auth/reset_password.php?token=" + markers[-1],
                                        {"Referer": "https://localhost/auth/reset_password.php?token=" + markers[-1]})
                 assert status in (502, 503), (port, status)
@@ -120,6 +168,9 @@ def check(evidence, paths):
     assert "/var/www/opng/src/auth/reset_password.php" in logs, "missing PHP-FPM access records"
     if any(value in logs for value in markers):
         raise SystemExit("FAIL: credential marker found in captured logs")
+    if "PHP Warning" in logs or "PHP Fatal" in logs:
+        raise SystemExit("FAIL: PHP reported warnings:\n" + "\n".join(
+            line for line in logs.splitlines() if "PHP Warning" in line or "PHP Fatal" in line)[:4000])
     for port, trace, status in failures:
         assert any(trace in line and str(status) in line and "reset_password.php" in line
                    for line in logs.splitlines()), (port, "failure not correlated")
@@ -132,6 +183,8 @@ if __name__ == "__main__":
     if sys.argv[1] == "check" and len(sys.argv) >= 4:
         check(Path(sys.argv[2]), sys.argv[3:])
     elif sys.argv[1] == "exercise" and os.getenv("OPNG_TEST_ALLOW_DATABASE_FIXTURES") == "1":
+        profiles()
+        print("PASS: single security headers and hidden internals on every profile")
         exercise(Path(sys.argv[2]))
         print("PASS: API, session exchange, reset and backend failure on all three profiles")
     else:

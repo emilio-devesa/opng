@@ -12,7 +12,7 @@ set -eu
 script_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 repo_root="$(CDPATH= cd -- "$script_dir/../.." && pwd)"
 env_file="$script_dir/opng.env"
-image="${OPNG_IMAGE:-opng-app:1.4.0}"
+image=""
 build=0
 db_only=0
 
@@ -70,6 +70,7 @@ done
 set -a
 . "$env_file"
 set +a
+[ -n "$image" ] || image="${OPNG_IMAGE:-opng-app:1.4.0}"
 
 for required in OPNG_DB_NAME OPNG_DB_USER OPNG_DB_PASS OPNG_DB_ROOT_PASSWORD; do
     eval "value=\${$required:-}"
@@ -132,7 +133,17 @@ chmod 600 "$db_env"
 
 # Emit canonical assignments only. Never forward installer settings or root
 # credentials, even when the host env file also contains shell directives.
-awk '/^(OPNG_[A-Z0-9_]+|TZ)=/ && !/^OPNG_(DB_ROOT_|INSTALL_|AUTO_MIGRATE=)/' "$env_file" > "$app_env"
+# The values come from the sourced file, so quotes work as in any shell file:
+# the container engine would pass them on literally.
+newline='
+'
+for name in $(awk -F= '/^(OPNG_[A-Z0-9_]+|TZ)=/ && !/^OPNG_(DB_ROOT_|INSTALL_|AUTO_MIGRATE=)/ && !seen[$1]++ { print $1 }' "$env_file"); do
+    eval "value=\${$name-}"
+    case "$value" in
+        *"$newline"*) echo "ERROR: ${name} has several lines in ${env_file}." >&2; exit 1 ;;
+    esac
+    printf '%s=%s\n' "$name" "$value"
+done > "$app_env"
 chmod 600 "$app_env"
 
 if container inspect "$db_container" >/dev/null 2>&1; then

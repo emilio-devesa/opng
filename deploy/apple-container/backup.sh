@@ -2,21 +2,22 @@
 # Open Pastebin NG - create a portable backup from the running container (F3).
 #
 # Usage:
-#   ./deploy/apple-container/backup.sh [--name opng-YYYY-MM-DD.sql]
+#   ./deploy/apple-container/backup.sh [--name opng-YYYY-MM-DD.sql] [--env FILE]
 #
 # The dump is written to the persistent opng-backups volume at /backups and a
 # SHA-256 sidecar is generated next to it. Copy it off the host regularly.
 set -eu
 
 script_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
-app_container="${OPNG_APP_CONTAINER:-opng-app}"
+env_file="${OPNG_ENV_FILE:-$script_dir/opng.env}"
 name=""
 
 usage() {
     cat <<'EOT'
-Usage: backup.sh [--name FILE.sql]
+Usage: backup.sh [--name FILE.sql] [--env FILE]
 
   --name FILE.sql  Destination name inside /backups (default: timestamped)
+  --env FILE       Environment file (default: deploy/apple-container/opng.env)
 EOT
 }
 
@@ -25,6 +26,11 @@ while [ "$#" -gt 0 ]; do
         --name)
             [ "$#" -ge 2 ] || { echo "ERROR: --name needs a value." >&2; exit 2; }
             name="$2"
+            shift 2
+            ;;
+        --env)
+            [ "$#" -ge 2 ] || { echo "ERROR: --env needs a file." >&2; exit 2; }
+            env_file="$2"
             shift 2
             ;;
         -h|--help)
@@ -46,6 +52,13 @@ case "$name" in
         exit 2
         ;;
 esac
+
+# The name must be the one start.sh used.
+if [ -f "$env_file" ]; then
+    # shellcheck disable=SC1090
+    . "$env_file"
+fi
+app_container="${OPNG_APP_CONTAINER:-opng-app}"
 
 command -v container >/dev/null 2>&1 || {
     echo "ERROR: the Apple 'container' CLI is not installed." >&2
