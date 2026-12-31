@@ -18,6 +18,29 @@ removed; `database_connect()` lives in `src/includes/db.php` and never runs DDL.
 The bootstrap also turns `HEAD` into `GET`, so an entry point only checks for
 `GET` and PHP leaves the body out (ROB-37).
 
+## Supported platform
+
+`includes/requirements.php` declares the PHP patches, the PHP extensions and the
+database versions once (CI-06). The doctor reports anything else, and
+`schema_lock()`, the first step of the installer and of the migrations, refuses
+to continue. `tests/release_contract_test.php` compares `composer.json`, the CI
+matrix, the container image and the guides with those constants.
+
+## Sessions
+
+`session_start_secured()` starts the session of the visitor. A public page that
+only reads it calls `session_resume_secured()`, which uses the session that the
+visitor already has but never creates one, so crawlers do not fill the session
+directory (PERF-23). A page that prints a form must start it before any output,
+because the CSRF token lives there.
+
+## Command-line tools
+
+A tool must not go on to its task when it does not understand its options
+(OPS-05). The ones without a parser of their own call `cli_arguments()` and
+`cli_reject()` (`includes/cli.php`) before they load `config.php`: `--help`
+prints the usage and ends with 0, and an unknown option ends with 2.
+
 ## Global lock order
 
 Every web flow that writes more than one row takes InnoDB row locks in this
@@ -98,8 +121,8 @@ database.
   `idx_entries_author (author_label, id)` and does not join `users` (PERF-12).
   The label is written on insert, copied on edit, backfilled by migration
   `0006_entry_author_label.sql` and reset to `Guest` when an account is deleted
-  with the preserve option. v1.2 has no username-change feature, so no rename
-  maintenance is required.
+  with the preserve option. Usernames cannot be changed, so no rename maintenance
+  is required.
 - `thread_page_query()` builds the production history SQL as
   `UNION ALL` of the `root_id` branch and the legacy-root branch
   (`id = ? AND (root_id IS NULL OR root_id <> ?)`). Each branch uses its own
@@ -301,6 +324,10 @@ can take the focus (UX-14, UX-18). `tools/a11y_check.mjs` checks all of this.
   quota race, concurrent edits, a double delete and a role change; it fails on
   a deadlock, a lost update or counter drift.
 - `tests/audit_log_test.php`: bounded retention and audit-after-commit checks.
+- `tests/cli_options_test.php`: every tool answers `--help` and refuses a
+  misspelled option without doing its task.
+- `tests/release_contract_test.php`: the declared platform, versions and
+  settings, and the contents of a package built from a real commit.
 - `tests/migration_system_test.php`: SQL splitting and idempotent migration
   markers.
 - `tests/database_timeout_test.php`: timeout parsing and documentation.

@@ -3,6 +3,9 @@
 
 ## Version 1.5.0 (unreleased)
 
+### Supported platform
+- **CI-06:** PHP 8.3 and MySQL 8.4 or MariaDB 11 are the minimum. PHP 8.2, MySQL 5.7 and 8.0 and MariaDB 10 are no longer accepted: the installer and the migrations stop before they change anything, and the doctor reports it. The `mbstring` and `openssl` extensions, which were already needed, are now declared. `docs/UPGRADING.md` explains the order: first the platform, then OPNG.
+
 ### Broken functions and recovery
 - **ROB-24:** guests can reply again. The reply form now shows the CAPTCHA that the server already required, in image and text form.
 - **ROB-25:** `tools/restore.php` and the container `restore.sh` read encrypted external copies (`.enc`, both `OPNGBK1` and `OPNGBK2`) with `OPNG_BACKUP_KEY`. The checksum covers the decrypted SQL.
@@ -64,6 +67,14 @@
 - **UX-25:** copying works over plain HTTP. If the browser does not allow it, the code is selected and the message gives the keyboard shortcut.
 - **UX-27:** the command in the sample-data dialog can be read in the light theme.
 - **PERF-21:** the highlighter is downloaded once, with the version in its address, so an update does not leave the old one in the browser cache.
+- **PERF-23:** reading does not start a session. The home page, the pastes and the error pages send no cookie to visitors who do not have one, so crawlers no longer fill the session directory, which is in memory in the container.
+- **HYG-22:** a class name after `new` is highlighted as a class in PHP code. The bundled highlighter had lost two characters since 1.0.0; it is now rebuilt from its package.
+
+### Tools and diagnosis
+- **OPS-02:** the doctor also checks the PHP extensions, the version of the database, the privileges of its account and the storage quota, and explains that `src/config.php` is missing instead of ending with a fatal error.
+- **OPS-05:** every command-line tool answers `--help` and refuses an option that it does not know. Before, `backup_external.php --help` made a real backup and `migrate.php --help` applied the migrations.
+- **DOC-05:** the uninstall guide covers the database, its accounts, the backups and the keys. Following the old one left the accounts and the email addresses behind.
+- **DOC-06:** `src/config.example.php` documents every setting, and the guides no longer contradict each other on versions, extensions and support.
 
 ### Deployment
 - **OPS-07:** the container image starts under Docker with the documented `--read-only` and `--tmpfs` options. The unprivileged user could not write to the temporary file systems there, so the container stopped at once. Apple Container was not affected.
@@ -72,12 +83,17 @@
 - **PERF-20:** the container image compresses CSS, JavaScript, JSON and SVG.
 - **OPS-03:** `stop.sh`, `backup.sh` and `restore.sh` use the container names of `opng.env` and accept `--env FILE`; `start.sh` honours `OPNG_IMAGE` and quoted values from that file.
 - **DOC-03:** the upgrade guide no longer excludes the bundled libraries from the copy.
+- **OPS-06:** the code of the container image belongs to root, so the application cannot change it even without `--read-only`. The base image is pinned by digest, and the start warns when the database lacks a migration of the image.
+- **HYG-20:** `tools/build_release.sh` packages the last commit and stops if there are changes that are not committed; it used to copy whatever was on the disk. The panel offers the sample data only when the tool that loads it is there.
 
 ### Continuous integration
 - **CI-03:** one pipeline publishes a version: tests, classic archives, container image and, only at the end, the GitHub Release with every file. `latest` never moves backwards. Run it again from a tag to rebuild that version; it replaces the manual *Release assets* workflow.
 - **CI-04:** CI builds and starts the image on `linux/amd64` and `linux/arm64`, and sends the same requests through Apache, Nginx and the container.
 - **CI-05:** external actions are pinned to a commit, only the publishing jobs get write permissions, and Dependabot proposes updates every month.
+- **CI-07:** every job has a time limit, and the syntax check also covers the tests.
 - **HYG-18:** a new HTTP suite submits the forms exactly as visitors receive them. The accessibility check also covers a phone, the editor, the searches and the audit log.
+- `tests/release_contract_test.php` compares `composer.json`, the CI matrix, the image and the guides with the platform, the version and the settings that the code declares.
+- **HYG-19/HYG-21:** functions, texts and styles that nothing used are gone, `tools/build_vendor.sh` rebuilds the bundled libraries, and the recovery pages no longer choose a translation by comparing English sentences.
 
 ## Version 1.4.0 (2026-12-05)
 

@@ -13,11 +13,16 @@ to check an image that is already built.
 
 The test builds the current image and first starts it exactly as documented:
 as `www-data`, with a read-only root filesystem, tmpfs mounts and a DML-only
-database account. Then it builds a disposable derivative with Apache, generates
+database account. One migration is missing from that database, and the start must
+say so. Then it builds a disposable derivative with Apache, generates
 a loopback certificate, and provisions a fresh MariaDB database on a private
 network. It adapts only the classic templates' socket, certificate paths and
 listener ports. No host ports are published. The fixture, ephemeral database,
 test images and temporary credentials are removed on exit.
+
+That second container has a writable root filesystem, and `www-data` must still be
+unable to change any file of the application. `tools/doctor.php` must accept the
+image, its configuration file and its account.
 
 The same requests go through Apache/TLS with and without `.htaccess` files,
 classic Nginx/TLS and container Nginx to PHP-FPM. On every profile, each

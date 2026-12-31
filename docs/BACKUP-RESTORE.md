@@ -57,9 +57,8 @@ disposable database first and run `tools/recount_storage.php --check`.
 
 ## Create a backup
 
-For the interim retention and verification procedure, see
-[phase-0 containment](PHASE-0-CONTAINMENT.md). Never reuse an existing
-destination: the CLI opens it for writing before connecting to the database.
+Never reuse an existing destination: the CLI opens it for writing before
+connecting to the database.
 
 ### CLI
 
@@ -241,8 +240,8 @@ The tool:
 7. Ends by asking you to run `tools/migrate.php`, `tools/doctor.php` and a
    smoke test.
 
-Set `OPNG_MYSQL_CLIENT=/path/to/mysql` when the client is not in `PATH`
-(common on macOS with MAMP or Homebrew).
+Set `OPNG_MYSQL_CLIENT=/path/to/mysql` when the client is not in `PATH`, which
+is common on macOS.
 
 ### TLS errors
 

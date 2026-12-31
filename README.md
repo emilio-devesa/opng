@@ -67,16 +67,18 @@ The shared interface uses a strict same-origin Content Security Policy. Keep scr
 ## 🛠️ Requirements
 To run Open Pastebin NG, you need:
 
-- **PHP 8.2.35**, **8.3.36**, **8.4.27** or **8.5.12** or later within that major/minor branch. These are the minimum patched versions currently enforced by `composer.json`; keep the runtime on the latest patch of a supported branch.
-- **PHP extensions:** `mysqli` (database), `gd` (CAPTCHA image), `dom` (`rules.xml` parsing), `ctype` (input validation) and `openssl` (MFA and backup encryption). `sodium` is not required.
-- **MySQL 5.7** or MariaDB
+- **PHP 8.3.36**, **8.4.27** or **8.5.12**, or a later patch of the same branch. Keep the runtime on the latest one.
+- **PHP extensions:** `mysqli` (database), `mbstring` (text in any language), `gd` (CAPTCHA image), `dom` (`rules.xml` parsing), `ctype` (input validation) and `openssl` (MFA, encrypted backups and mail over TLS). `sodium` is not required.
+- **MySQL 8.4** or **MariaDB 11**, or later. These are the versions that CI tests.
 - A web server (**Apache, Nginx or similar**)
+
+The installer and the migrations stop on an older version before they change anything, and `php tools/doctor.php` reports it.
 
 ### PHP runtime support
 
 The minimum patch versions above include fixes for the PHP issues listed in the [NVD records for CVE-2026-109618](https://nvd.nist.gov/vuln/detail/CVE-2026-109618) and [CVE-2026-109619](https://nvd.nist.gov/vuln/detail/CVE-2026-109619), checked on 28 October 2026. This project does not make an exploitation-status claim. Do not infer a vulnerability from an identifier that has not been confirmed by an authoritative advisory.
 
-Check the PHP project's [supported-versions table](https://www.php.net/supported-versions.php) before deployment and keep the actual web SAPI (PHP-FPM or Apache module) updated; checking only the CLI binary is insufficient. PHP 8.2 is in security-fixes-only support through 31 December 2026 according to that table. `composer.json` and the CI matrix define the project's current lower bounds and tested branches; these do not replace the PHP project's support policy.
+Check the PHP project's [supported-versions table](https://www.php.net/supported-versions.php) before deployment and keep the actual web SAPI (PHP-FPM or Apache module) updated; checking only the CLI binary is insufficient. The lower bounds are declared once, in [`src/includes/requirements.php`](src/includes/requirements.php), and a test compares `composer.json`, the CI matrix and the guides with it; they do not replace the PHP project's support policy.
 
 OPNG does not upload files. Disabling PHP session upload progress is optional hardening, not a mitigation claim for an unverified advisory:
 
@@ -97,7 +99,7 @@ There are two supported deployment paths:
 
 The manual repository installation follows. To build a release artifact locally, run `bash tools/build_release.sh`; it writes the zip, tarball and `SHA256SUMS` to `dist/`.
 
-Follow this steps to install Open Pastebin NG:
+Follow these steps to install Open Pastebin NG:
 
 1️⃣ **Clone the repository**
 
@@ -205,7 +207,7 @@ From the homepage you can:
 - 🛠️ **Manage the application (Admin panel)**: Log in to `admin/admin.php` to search entries and users, remove entries, change user roles, delete accounts, and review paste/user totals, language distribution, the five most active users, stored paste-text bytes, and the global storage quota as a progress bar below the language and user charts. Dashboard totals come from the storage counters and are cached in MySQL for five minutes; destructive admin actions invalidate the cache, and `php tools/metrics_refresh.php` can warm it from cron. Entry and user result lists page with keyset cursors; entry topic search uses the FULLTEXT index, while author/username/email search keeps prefix matching. Entry deletion, role changes and account deletion open centred confirmation dialogs that ask for the current password and an explicit confirmation checkbox; database actions use compact cards with their own dialogs. Without JavaScript the same forms are part of the page. The audit-log table is a collapsible card showing the latest 20 recorded actions: sign-ins, second factors, passwords, tokens, entries, accounts and backups. Emails in the audit target are stored as HMAC-SHA-256 digests when `OPNG_HASH_KEY` is set (plain SHA-256 fallback otherwise), never in clear text. Old rows are pruned one bounded batch opportunistically, or in full with `php tools/audit_prune.php [days]` (`OPNG_AUDIT_RETENTION_DAYS`, default 90). When deleting an account, choose whether to preserve its pastes as anonymous or delete them too. The **Audit log** card links to `admin/audit.php`, which filters by action, actor and date and shows rate-limit outcomes plus global/account quota observability; application logs are single-line JSON objects with a request ID echoed in the `X-Request-ID` response header. **Admin → Trash** lists trashed threads, and **Admin → API tokens** reviews or revokes personal tokens.
 - 💾 **Download a database backup**: Administrators can open **Database Actions → Download backup**, enter their current password in the confirmation dialog and download a SQL backup. The dialog submits a CSRF-protected POST and records the download in the audit log. The dump is bounded to **300 seconds** and **512 MiB** by default; raise `OPNG_BACKUP_MAX_SECONDS` or `OPNG_BACKUP_MAX_BYTES` for larger databases. Rows are written in bounded multi-row `INSERT` batches (200 rows or 1 MiB per statement) to keep the file compact and the restore fast; a failed dump rolls its snapshot back before reporting the error. The file contains account password hashes, so store it securely. Password-reset tokens are exported as `NULL` and must be reissued after a restore; pending reset links never survive in a backup. Importing the backup drops and recreates the listed tables, but the dump deliberately does not hard-code a database name, so choose the target explicitly: `mysql opng_restore < backup.sql`. Test restoration only against a disposable database. For scheduled backups, use the same bounded dump from the CLI: `php tools/backup.php backup.sql` (or `-` for stdout).
 - 🌐 **External backups**: `admin/external_backup.php` shows the configured off-host target and the local backup list. `php tools/backup_external.php` writes a dump to `OPNG_BACKUP_DIR` or uploads it to an S3-compatible bucket using native SigV4 signing, adds a SHA-256 sidecar and applies `OPNG_BACKUP_RETENTION_DAYS` to local copies. `OPNG_BACKUP_KEY` encrypts both kinds with AES-256-GCM before they leave the server. The **Verify** action re-imports a backup into a disposable schema and compares table names and row counts with the snapshot inventory. Configure a separate disposable verifier instance via `OPNG_VERIFY_DB_*`; do not grant extra privileges to the application database account. See [Backup and restore](docs/BACKUP-RESTORE.md).
-- ⚠️ **Delete the database**: This remains a manual operation in MAMP's database administration tool. The web runtime account intentionally has no `DROP` permission, and the admin panel only provides the guarded instructions in a confirmation dialog.
+- ⚠️ **Delete the database**: This remains a manual operation in your database administration tool. The web runtime account intentionally has no `DROP` permission, and the admin panel only provides the guarded instructions in a confirmation dialog.
 
 For security reasons, access to **admin features** is restricted to administrators.
 
@@ -234,7 +236,7 @@ For security reasons, access to **admin features** is restricted to administrato
 - Must enroll TOTP MFA the first time they sign in
 - Can edit or delete any paste (even from other users), review the audit log, restore or purge trashed threads, and review/revoke API tokens
 - Can empty all pastes via the admin panel after confirming with the current password and the confirmation checkbox (user accounts are preserved)
-- Can download a SQL backup and run/verify external backups; deleting the whole database must be done manually in MAMP
+- Can download a SQL backup and run/verify external backups; deleting the whole database must be done manually with a database administration tool
 
 ---
 
@@ -259,17 +261,17 @@ For security reasons, access to **admin features** is restricted to administrato
 
 - **`tools/benchmark_queries.php`** — reproduces the phase 10 before/after measurements (quota counter, author index, thread history, i18n protection and dashboard counters) against a disposable database. It refuses to run without explicit test credentials. The measured results and caveats are in [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
 
-- **Static analysis and linting** — the repo ships `composer.json`, `phpstan.neon` (level 6 with unmatched ignores reported) and a GitHub Actions workflow (PHP 8.2–8.5).
+- **Static analysis and linting** — the repo ships `composer.json`, `phpstan.neon` (level 6 with unmatched ignores reported) and a GitHub Actions workflow (PHP 8.3–8.5).
 
   ```bash
   composer install
-  composer lint      # php -l on every PHP file
+  composer lint      # php -l on every PHP file, tests included
   composer phpstan   # PHPStan level 6
   ```
 
   `src/config.php` is excluded from analysis. The PHPStan job needs no local configuration; the lint job creates a throwaway example config only for its isolated database-connection failure test.
 
-- **MySQL/MariaDB integration tests** — the installation and query-plan tests write temporary rows (the plan test inserts 5,000 listing fixtures plus a 500-node thread) and require a disposable database. CI runs the installer, backup/restore, thread and schema-drift suites against both MySQL 8.0 and MariaDB 11, creating an isolated schema and explicitly opting in; do not run these tests against the live MAMP database. `tests/performance_query_plan_test.php` is MySQL-only because its `EXPLAIN` assertions encode MySQL's optimizer choices; MariaDB receives the same indexes and is covered by the schema drift test instead. The backup/restore test (`tests/backup_restore_test.php`) additionally creates and drops two throwaway `opng_backup_*` databases; the thread integration test (`tests/thread_integration_test.php`) creates one `opng_thread_*` database; the storage-counter test (`tests/storage_counters_integration_test.php`) creates one `opng_counters_*` database and verifies recount, signed deltas, clamping and reset; the schema drift test (`tests/schema_drift_test.php`) creates two `opng_drift_*` databases and compares `database/schema.sql` with `src/install.php` using `SHOW CREATE TABLE`; the trash test (`tests/trash_integration_test.php`) creates one `opng_trash_*` database and verifies whole-thread soft delete, restore, the live-purge guard, retention and counters; the API token test (`tests/api_token_integration_test.php`) creates one `opng_tokens_*` database and covers issuance, hashing, scopes, expiry, revocation and ownership. Opt in with `OPNG_TEST_ALLOW_DATABASE_FIXTURES=1` and provide `OPNG_TEST_DB_HOST`, `OPNG_TEST_DB_PORT`, `OPNG_TEST_DB_USER` and `OPNG_TEST_DB_PASS` for an account with `CREATE`/`DROP` privileges. Set `OPNG_TEST_REQUIRE_DATABASE_FIXTURES=1` in a required CI job: an environment skip (including an unreachable server or `lower_case_table_names != 0`) then becomes a failure instead of a false green. Local runs without the opt-in still print `SKIP`. The restore test verifies a portable dump restores every row, account hash, paste byte, threaded relation and foreign key into a differently named database; the thread test covers root/reply/nested creation, chronological history, depth 32, parent/root deletion, admin `delete_entries`/`preserve` and `empty.php`.
+- **MySQL/MariaDB integration tests** — the installation and query-plan tests write temporary rows (the plan test inserts 5,000 listing fixtures plus a 500-node thread) and require a disposable database. CI runs the installer, backup/restore, thread and schema-drift suites against both MySQL 8.4 and MariaDB 11, creating an isolated schema and explicitly opting in; do not run these tests against a database in use. `tests/performance_query_plan_test.php` is MySQL-only because its `EXPLAIN` assertions encode MySQL's optimizer choices; MariaDB receives the same indexes and is covered by the schema drift test instead. The backup/restore test (`tests/backup_restore_test.php`) additionally creates and drops two throwaway `opng_backup_*` databases; the thread integration test (`tests/thread_integration_test.php`) creates one `opng_thread_*` database; the storage-counter test (`tests/storage_counters_integration_test.php`) creates one `opng_counters_*` database and verifies recount, signed deltas, clamping and reset; the schema drift test (`tests/schema_drift_test.php`) creates two `opng_drift_*` databases and compares `database/schema.sql` with `src/install.php` using `SHOW CREATE TABLE`; the trash test (`tests/trash_integration_test.php`) creates one `opng_trash_*` database and verifies whole-thread soft delete, restore, the live-purge guard, retention and counters; the API token test (`tests/api_token_integration_test.php`) creates one `opng_tokens_*` database and covers issuance, hashing, scopes, expiry, revocation and ownership. Opt in with `OPNG_TEST_ALLOW_DATABASE_FIXTURES=1` and provide `OPNG_TEST_DB_HOST`, `OPNG_TEST_DB_PORT`, `OPNG_TEST_DB_USER` and `OPNG_TEST_DB_PASS` for an account with `CREATE`/`DROP` privileges. Set `OPNG_TEST_REQUIRE_DATABASE_FIXTURES=1` in a required CI job: an environment skip (including an unreachable server or `lower_case_table_names != 0`) then becomes a failure instead of a false green. Local runs without the opt-in still print `SKIP`. The restore test verifies a portable dump restores every row, account hash, paste byte, threaded relation and foreign key into a differently named database; the thread test covers root/reply/nested creation, chronological history, depth 32, parent/root deletion, admin `delete_entries`/`preserve` and `empty.php`.
 
 - **Rate limiting** — persisted in the `rate_limits` table (created by `install.php`) and keyed by a SHA-256 hash of IP, account or both. Login uses three limits (IP+account 5/10 min, IP-wide 30/10 min, account-wide 10/10 min) and shows an adaptive CAPTCHA after three session failures. Paste creation allows 20/min for authenticated users and 5/min for guests, who must also solve the CAPTCHA. Registration and password-reset requests remain at 5/hour. Protected-thread unlock attempts are limited to 10 per 15 minutes per thread root and client IP, so every reply shares the same budget. Second-factor attempts are limited to 5 per 5 minutes per account and client IP, and to 10 per 15 minutes per account. The guest and reset limits per address are recorded **before** the CAPTCHA is validated, so a wrong answer consumes the same budget instead of allowing unlimited challenge rotation; the reset limit per account is recorded after it, so nobody can exhaust it without solving CAPTCHAs. An IPv6 `/64` counts as one client. A database failure while checking a limit returns HTTP 503 instead of pretending the limit was reached.
 
@@ -285,25 +287,15 @@ For security reasons, access to **admin features** is restricted to administrato
   php tools/backup_external.php
   ```
 
-- **Local regression tests** — the following tests do not alter the database and can be run with the PHP CLI:
+- **Local regression tests** — every file in `tests/` ending in `_test.php` runs with the PHP CLI. The ones that need a database print `SKIP` without the opt-in, except `database_install_test.php` and `database_connection_test.php`, which stop because they are only for CI:
 
   ```bash
-  php tests/input_validation_test.php
-  php tests/search_pagination_test.php
-  php tests/session_security_test.php
-  php tests/permissions_test.php
-  php tests/sql_backup_test.php
-  php tests/thread_test.php
-  php tests/frontend_contract_test.php
-  php tests/frontend_phase13_test.php
-  php tests/mfa_test.php
-  php tests/entry_visibility_test.php
-  php tests/external_backup_test.php
-  php tests/api_contract_test.php
-  php tests/release_contract_test.php
-  php tests/container_contract_test.php
-  php tests/doctor_test.php
+  for test in tests/*_test.php; do php "$test" >/dev/null || echo "FAILED: $test"; done
   ```
+
+- **HTTP tests** — `python3 tests/http_behavior_test.py` and `python3 tests/privacy_flow_test.py` start PHP on the loopback address, against a throwaway database, and submit the forms exactly as visitors receive them. They use the same opt-in variables as the integration tests and need the `mysql` client. [`docs/DEPLOYMENT-HTTP-TEST.md`](docs/DEPLOYMENT-HTTP-TEST.md) describes the test of the container image and the web server profiles.
+
+- **`tools/build_vendor.sh`** — rebuilds the two bundled libraries of `src/assets/vendor/` from the npm packages, with fixed versions. It needs Node and network access; OPNG itself needs neither.
 
 - **Database connection failure test** — CI runs `tests/database_connection_test.php` against an isolated runner with intentionally invalid credentials. It requires `OPNG_TEST_ALLOW_CONNECTION_PROBE=1`; do not set that flag for tests against a shared or production environment.
 
@@ -319,10 +311,7 @@ For security reasons, access to **admin features** is restricted to administrato
 No, **Open Pastebin NG** is designed to share plain text and source code only. It does not support file uploads, images, or binary files.
 
 ### 🔷 How many pastes can I create? Is there any limitation?
-There is no built-in limit on the number of pastes you can create. However, limitations may exist depending on:
-
-- Your **server storage capacity**
-- **Database size restrictions** set by your hosting provider
+There is no limit on the number of pastes, but there is one on their size: 1 MiB per paste, 100 MiB per account (administrators are exempt) and 10 GiB for the whole site, which `OPNG_STORAGE_QUOTA_BYTES` changes. Your hosting provider may set a lower limit for the database.
 
 ### 🔷 Where is my data stored? Is it private and safe?
 Your pastes are stored in a **MySQL database** on your web server. Security depends on:
@@ -356,13 +345,22 @@ You can:
 I'm sorry to hear that! Please report the issue so we can fix it. Back up your database before upgrades and keep your own copy of important pastes.
 
 ### 🔷 How can I uninstall OPNG and/or delete all data stored?
-To completely remove Open Pastebin NG, follow these steps:
+⚠️ This cannot be undone. The database holds the accounts, their email addresses and the audit log as well as the pastes, and every backup is a complete copy: emptying the pastes from the administration panel is not enough.
 
-1. **Empty the pastes** from the administration panel (administrators accounts are preserved)
-2. **Delete all files** from your server
-3. **Clear your browser cache** if neccesary
+1. **Save a backup** somewhere else if you may need the data again.
+2. **Remove the scheduled tasks** (cron) that run `tools/`, and stop the website.
+3. **Delete the database and its accounts** with an administrative connection. Use your own names if they differ:
 
-This will remove **all pastes and files permanently**.
+   ```sql
+   DROP DATABASE opng;
+   DROP USER IF EXISTS 'opng_runtime'@'localhost', 'opng_migrator'@'localhost';
+   ```
+
+4. **Delete the backups**: the directory in `OPNG_BACKUP_DIR`, the objects in the S3 bucket (with their previous versions, if the bucket keeps them) and the copies that you downloaded.
+5. **Delete the files** of the application, including `src/config.php`, and the logs of the web server and PHP.
+6. **Delete the keys** (`OPNG_MFA_KEY`, `OPNG_HASH_KEY`, `OPNG_BACKUP_KEY`) from the hosting panel and your secret manager.
+
+With Apple Container, run `./deploy/apple-container/stop.sh --remove` and then `container volume delete opng-db-data opng-backups` instead of steps 3 and 4. The copies outside those volumes are still yours to delete.
 
 🚀 **Need more help?** Feel free to open an issue or reach out.
 
@@ -387,9 +385,7 @@ Your feedback is highly appreciated!
 ## 📜 License
 Released under the [GNU General Public License, version 2 or later](LICENSE).
 
-You are free to use, modify, and distribute this software under the terms of the GPL.
-NOTE! THIS IS EXPERIMENTAL SOFTWARE MEANT ONLY FOR TESTING! USE AT YOUR OWN RISK!
-I assume no responsibility for any damages if you choose to ignore the abovementioned warning
+You are free to use, modify, and distribute this software under the terms of the GPL. It comes without any warranty, to the extent permitted by applicable law: see sections 11 and 12 of the license.
 
 ---
 

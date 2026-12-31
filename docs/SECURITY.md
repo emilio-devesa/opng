@@ -19,24 +19,27 @@ no bug bounty.
 
 ## Supported versions
 
-Security fixes target the latest `1.3.x` release. Older 0.x/0.9/1.0/1.1/1.2
-deployments should upgrade using [UPGRADING.md](UPGRADING.md).
+Only the latest release gets security fixes. Upgrade older installations with
+[UPGRADING.md](UPGRADING.md).
 
 ## Deployment checklist
 
 ### Files and document root
 
 - Document root is `src/`, never the package root.
-- `src/config.php` exists only on the server, mode `0600`/`0640`, owned by the
-  web user. It is never committed and never packaged.
+- `src/config.php` exists only on the server. Use mode `0600` when PHP runs with
+  the account that owns the files, and `0640` with the group of the web server
+  otherwise. It is never committed and never packaged.
 - `tools/`, `database/`, `docs/`, `tests/`, `.git/`, `composer.*` and
   `phpstan.neon` are outside the document root and additionally denied by
   `src/.htaccess`/Nginx.
 - Directories are not listable (`Options -Indexes`).
 - Responses send a strict same-origin CSP (including `form-action 'self'`),
   `Permissions-Policy`, `Cross-Origin-Opener-Policy`,
-  `Cross-Origin-Resource-Policy` and `X-Frame-Options: DENY` from PHP, Apache
-  and the Nginx examples. Keep the three deployment copies in sync.
+  `Cross-Origin-Resource-Policy` and `X-Frame-Options: DENY`. The supplied
+  Apache and Nginx profiles set them once for every response, and PHP sends its
+  own copy for servers without a profile. Keep all the copies in sync: a test
+  compares them.
 - Optional hardening: serve static assets with a long immutable cache and
   compression; both are already configured in `deploy/`.
 
@@ -77,7 +80,9 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
   `post_max_size=4M`). The backup endpoint raises its own limit.
 - `session.use_strict_mode=1`, `session.cookie_httponly=1` in the pool.
 - Restart PHP-FPM after deploying code when `opcache.validate_timestamps=0`.
-- Keep PHP and extensions patched. PHP 8.2+ is required.
+- Keep PHP and extensions patched. The installer, the migrations and the doctor
+  reject the versions below the
+  [requirements](INSTALL-CLASSIC.md#requirements).
 
 ### Application
 
@@ -206,14 +211,16 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
 
 - Run the application image read-only (`--read-only`) with tmpfs for `/tmp`,
   `/run`, `/var/lib/nginx` and `/var/lib/php/sessions`.
-- The image sets `USER www-data`, and the entrypoint rejects root, so
-  supervisord, Nginx and PHP-FPM run unprivileged. The runtime stdout/stderr
+- The code of the image belongs to root, so the application cannot change it even
+  without `--read-only`. The image sets `USER www-data`, and the entrypoint
+  rejects root, so supervisord, Nginx and PHP-FPM run unprivileged. The runtime stdout/stderr
   FIFOs stay owned by `www-data` and `container logs` keeps working. The
   root-owned `opng-backups` volume is handed to `www-data` by `start.sh` before
   the app mounts it.
 - Publish only `127.0.0.1:8080` unless a TLS reverse proxy is in front.
 - Pin images by digest, scan them (Trivy/Grype), keep the SBOM and rebuild
-  promptly for base-image fixes.
+  promptly for base-image fixes. The `Containerfile` pins its own base image, and
+  Dependabot proposes the updates.
 - Use `--cap-drop ALL` and `--security-opt no-new-privileges` only after
   confirming Nginx can still bind port 8080 and drop to its worker user. The
   provided configuration starts Nginx as a non-root process on port 8080 so the
@@ -230,7 +237,7 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
 - There is no multi-tenant isolation: all administrators are trusted.
 - There is no built-in WAF, IDS or malware scanning.
 - MFA is available to administrators only. Registered users rely on password
-  authentication and rate limiting; WebAuthn is not implemented in v1.3.
+  authentication and rate limiting. WebAuthn is not implemented.
 - The CAPTCHA is a local image challenge with an explicit, rate-limited
   arithmetic/audio alternative, not a hosted anti-bot service. The text
   alternative is inherently automatable; the controls that matter are the

@@ -34,13 +34,13 @@ Never commit `src/config.php`, credentials, production data, or other secrets. T
 - Use GitHub issues for reproducible bugs and improvement proposals, and pull request discussions for implementation and review.
 - Be respectful, constructive, and specific. Explain disagreements with technical context and stay open to feedback.
 - Do not include private user data, real paste contents, passwords, tokens, or database dumps in issues, pull requests, screenshots, or logs.
-- For a suspected security vulnerability, do not publish exploit details or sensitive information in a public issue. Use GitHub's private vulnerability reporting for this repository if it is enabled; otherwise contact the maintainers privately through the repository's GitHub page.
+- For a suspected security vulnerability, do not publish exploit details or sensitive information in a public issue. Use **Security → Report a vulnerability** in the GitHub repository, which only the maintainers can read.
 
 ## Development setup and repository structure
 
 ### Local setup
 
-Requirements are PHP on a supported patch level, Composer, MySQL or MariaDB, and the `mysqli` and `gd` PHP extensions. A local Apache/Nginx setup such as MAMP is suitable. Check both the CLI PHP and the PHP runtime used by the web server.
+You need Composer and the versions of PHP, its extensions and MySQL or MariaDB listed in the [README](README.md#%EF%B8%8F-requirements). Any local Apache or Nginx setup is suitable if it includes them. Check both the CLI PHP and the PHP runtime used by the web server.
 
 1. Clone the repository and install development dependencies:
 
@@ -66,20 +66,15 @@ Requirements are PHP on a supported patch level, Composer, MySQL or MariaDB, and
 
    PHPStan runs at level 6 for `src/` and `tools/`, with `reportUnmatchedIgnoredErrors: true`. Keep the level and fix types instead of adding ignores; the target is to move to level 7 once the legacy entry points have typed boundaries.
 
-5. Run local regression tests that do not modify the database:
+5. Run the regression tests that do not need a database. The others print `SKIP`, except two that are only for CI:
 
    ```bash
-   php tests/password_reset_security_test.php
-   php tests/input_validation_test.php
-   php tests/http_input_test.php
-   php tests/search_pagination_test.php
-   php tests/session_security_test.php
-   php tests/permissions_test.php
-   php tests/sql_backup_test.php
-   php tests/frontend_contract_test.php
+   for test in tests/*_test.php; do php "$test" >/dev/null || echo "FAILED: $test"; done
    ```
 
-   The database installation and query-plan integration tests create or modify fixtures, including a 5,000-row dataset. Run them only against a disposable database and only with the explicit opt-in environment variables documented in the test files and CI workflow. Never run them against a shared or production database.
+   The database and HTTP tests create and drop their own databases, and some of them write thousands of rows. Run them only against a disposable server, with the opt-in variables described in the [README](README.md#-development). Never run them against a shared or production database.
+
+   Prefer a test that uses the application, such as a scenario in `tests/http_behavior_test.py`, to one that looks for text in the source code: the second kind fails after a harmless change and passes when the feature is broken (HYG-18).
 
    For rendered HTML and axe checks, start a PHP server against a disposable seeded database and run `npm install && node tools/a11y_check.mjs`. `OPNG_A11Y_BASE` selects a different base URL; the script signs in as the administrator created by `tools/seed.php`, so set the same `OPNG_SEED_PASSWORD` for both commands.
 
@@ -95,8 +90,8 @@ Requirements are PHP on a supported patch level, Composer, MySQL or MariaDB, and
 | `src/includes/` | Shared database, session, CSRF, validation, permissions, pagination, and layout helpers. |
 | `src/assets/` | CSS, JavaScript, six translation catalogs, and locally served vendor assets. |
 | `src/install.php` | CLI-only database schema installer and upgrade routine. |
-| `tests/` | Regression tests and isolated MySQL integration tests. |
-| `tools/` | CLI development tools, including the sample-data seeder. |
+| `tests/` | Regression tests, and integration and HTTP tests on disposable databases. |
+| `tools/` | CLI tools for administrators (installer, migrations, doctor, backups, maintenance) and for development (seeder, release and vendor builders). |
 | `deploy/` | Example deployment configuration, including Nginx. |
 | `docs/` | Installation, upgrade, backup/restore, security and website guides. |
 | `.github/workflows/` | Reusable CI suite (`ci-tests.yml`), branch CI, release gate and container workflow. |
@@ -108,10 +103,13 @@ Requirements are PHP on a supported patch level, Composer, MySQL or MariaDB, and
 The application version has a single source of truth: `OPNG_VERSION` in `src/includes/version.php`. When preparing a release:
 
 1. Bump `OPNG_VERSION` there.
-2. Update the current version in `README.md` and add the corresponding release section to `CHANGELOG.md`.
+2. Update the current version in `README.md`, `docs/APPLE-CONTAINER.md`, `deploy/apple-container/` and `tools/build_release.sh`, and add the corresponding release section to `CHANGELOG.md`. `tests/release_contract_test.php` fails when one of them is left behind.
 3. Refresh the screenshots and the version/features on the `gh-pages` site if the interface or release changed.
 4. Run `composer lint`, `composer phpstan` and the non-database tests listed above.
+5. Push the tag `vX.Y.Z`. `release.yml` runs every test again, builds the packages and the container image, and publishes the GitHub Release at the end. To repeat it for a tag that already exists, run `gh workflow run release.yml --ref vX.Y.Z`; never move a published tag.
 
 The footer reads the constant at runtime, so no template needs to be edited.
+
+The bundled libraries in `src/assets/vendor/` are generated: change the version in `tools/build_vendor.sh`, run it, and update the checksums in `tests/frontend_contract_test.php`.
 
 For application requirements, production deployment, and database privileges, see the [README](README.md).

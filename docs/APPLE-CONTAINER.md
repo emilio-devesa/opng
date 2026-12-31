@@ -38,6 +38,8 @@ Edit `deploy/apple-container/opng.env`:
   If MFA is already enrolled, use its original key.
 - Set the first administrator values. The entrypoint creates the account only
   when all three are present and no administrator exists.
+- Add any other setting that you need, such as mail or external backups:
+  [`src/config.example.php`](../src/config.example.php) lists them all.
 - Leave `OPNG_FORCE_HTTPS` empty while testing on `http://127.0.0.1:8080`.
   Set it to `1` only when a TLS proxy terminates HTTPS in front of the app;
   otherwise the session cookie is marked `Secure` and login fails.
@@ -112,7 +114,7 @@ a paste and reply to it.
 Useful options:
 
 ```bash
-./deploy/apple-container/start.sh --env /secure/opng.env --image opng-app:1.0.1
+./deploy/apple-container/start.sh --env /secure/opng.env --image opng-app:upgrade
 ```
 
 ## 3. Verify
@@ -252,7 +254,8 @@ Rollback:
 
 - Default publish is loopback only. For public access put Caddy/Nginx with TLS
   in front and set `OPNG_FORCE_HTTPS=1` plus `OPNG_PUBLIC_URL`.
-- Keep the image root filesystem read-only and the tmpfs mounts in place.
+- Keep the image root filesystem read-only and the tmpfs mounts in place. The
+  code belongs to root anyway, so `www-data` cannot change it.
 - The image runs as `www-data` (`USER` in the Containerfile); the entrypoint
   rejects root so the runtime stdout/stderr FIFOs stay writable. Supervisord,
   Nginx and PHP-FPM run unprivileged. The only root helper is the one-shot
@@ -319,7 +322,8 @@ registry manifest; the portable archives are intended for offline installs.
 | Build plugin unavailable | The system plugin is loaded only after `container system start` |
 | App exits at boot with a tmpfs error | Keep the four `--tmpfs` flags; the rootfs is read-only |
 | `MariaDB did not become ready` | `container logs opng-db`; verify the password in `opng.env` matches the initialized volume |
-| Healthcheck 503 | `container logs opng-app`; usually the DB, schema version or storage quota |
+| Healthcheck 503 | `container logs opng-app`; usually the DB, the schema or a full disk |
+| `WARNING: the database lacks ...` at boot | The image is newer than the schema: recreate the container with `OPNG_AUTO_MIGRATE=1`, or run the migrations yourself |
 | Login loses the session | Remove `OPNG_FORCE_HTTPS` when serving plain loopback HTTP |
 | `container volume delete opng-db-data` warning | Never run it without a tested backup |
 | Restore asks for a password or client | The image includes `mariadb-client`; use the provided `restore.sh` |

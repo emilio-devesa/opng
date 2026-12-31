@@ -7,16 +7,19 @@ is a documented fallback.
 
 ## Requirements
 
-- PHP 8.2.35+ with `mysqli`, `mbstring` and `gd`, respecting the exact patch
-  ranges from `composer.json`: `>=8.2.35 <8.3.0`, `>=8.3.36 <8.4.0`,
-  `>=8.4.27 <8.5.0` or `>=8.5.12 <9.0.0`. Earlier patch releases are rejected
-  because of security or runtime bugs. `php tools/doctor.php` checks the
-  running patch level.
-- MySQL 5.7+ or MariaDB 10.4+.
+- PHP 8.3.36, 8.4.27 or 8.5.12, or a later patch of the same branch, with the
+  `ctype`, `dom`, `gd`, `mbstring`, `mysqli` and `openssl` extensions. Earlier
+  patches have security or runtime bugs.
+- MySQL 8.4 or MariaDB 11, or later.
 - A web server whose document root can point at the extracted `src/`
   directory (Apache 2.4 with `mod_rewrite`/`mod_headers`, or Nginx).
 - HTTPS in production. A TLS-terminating proxy is fine; set
   `OPNG_FORCE_HTTPS=1` only when PHP cannot see the original HTTPS request.
+
+The installer stops on an older PHP or database, and `php tools/doctor.php`
+reports the versions, the extensions and the privileges of the account. Many
+panels let you choose the PHP version of the website and of the command line
+separately: check both.
 
 ## 1. Verify and upload the artifact
 
@@ -66,8 +69,12 @@ USER`; use the panel's equivalent and keep the two privilege sets separate.
 ```bash
 cd ~/opng
 cp src/config.example.php src/config.php
-chmod 640 src/config.php
+chmod 600 src/config.php
 ```
+
+If PHP does not run with the account that owns the files, let only its group
+read the configuration instead: `chgrp www-data src/config.php && chmod 640
+src/config.php`, with the group of your web server.
 
 Edit `src/config.php` (or set the `OPNG_DB_*` environment variables in the
 hosting panel):
@@ -79,7 +86,7 @@ $mysql_password = 'replace-runtime-secret';
 $mysql_dbname   = 'opng';
 ```
 
-Use a non-empty password. Never reuse the development/MAMP example values.
+Use a non-empty password, and never one from an example.
 
 Administrators sign in with a second factor, and its secrets are encrypted with
 `OPNG_MFA_KEY`. Generate the key once with `openssl rand -base64 32` and set it
@@ -93,13 +100,10 @@ putenv('OPNG_MFA_KEY=the-generated-value');
 Keep a copy of the key outside the server, apart from the database backups. If
 it is lost, every administrator has to enroll again.
 
-Optional settings are documented at the top of `src/config.example.php`:
-`OPNG_FORCE_HTTPS`, `OPNG_PUBLIC_URL`, `OPNG_TRUSTED_HOSTS`,
-`OPNG_TRUSTED_PROXIES`, `OPNG_STORAGE_QUOTA_BYTES`, `OPNG_DB_CONNECT_TIMEOUT`,
-`OPNG_DB_READ_TIMEOUT`, `OPNG_BACKUP_MAX_SECONDS` and
-`OPNG_BACKUP_MAX_BYTES`. `OPNG_PUBLIC_URL` is required for password-reset
-delivery and must match the request Host (or an exact `OPNG_TRUSTED_HOSTS`
-entry).
+`src/config.example.php` documents every other setting: address and proxies,
+storage and retention, mail, and backups. `OPNG_PUBLIC_URL` is required for
+password-reset delivery and must match the request Host (or an exact
+`OPNG_TRUSTED_HOSTS` entry).
 
 ## 4. Install the schema (CLI, recommended)
 
@@ -116,9 +120,9 @@ php tools/install.php
 The target database must already exist; the installer deliberately does not
 create or drop databases. It prints the applied migration versions and ends
 with the latest recorded migration version (currently
-`0012_orphan_threads`). If the host runs MySQL 8.4 or newer
-and the legacy table names differ only by case, resolve them before running
-the installer; it aborts rather than deleting ambiguous data.
+`0012_orphan_threads`). If the database has old tables whose names differ only
+by case, resolve them before running the installer; it aborts rather than
+deleting ambiguous data.
 
 Then revoke or drop the migration account:
 
@@ -159,10 +163,12 @@ also present, because argv is visible in process listings and shell history.
 OPNG_PUBLIC_URL=https://paste.example.com php tools/doctor.php
 ```
 
-It checks the configuration file, the runtime password, database connection,
-schema version, `display_errors`, development reset mode, leftover migration
-credentials, HTTPS, the public URL, recovery mail, the MFA key and whether the
-trash purge is running. Fix every `FAIL` and review the `WARN` entries before opening the site. With `--strict`, a missing
+It checks the versions and extensions, the configuration file, the database
+connection, its account and its schema, `display_errors`, development reset
+mode, leftover migration credentials, HTTPS, the public URL, recovery mail, the
+keys, the storage quota, the backups and whether the trash purge is running. Run
+it with the account of the web server if it is another one. Fix every `FAIL` and
+review the `WARN` entries before opening the site. With `--strict`, a missing
 `OPNG_HASH_KEY` is also a failure.
 
 ## 7. Web server and PHP
@@ -203,12 +209,15 @@ off the host and read [BACKUP-RESTORE.md](BACKUP-RESTORE.md).
 The CLI installer is preferred because it validates every step. When the host
 offers only phpMyAdmin:
 
-1. Upload the files as above and create `src/config.php` with the runtime
-   credentials.
-2. Import `database/schema.sql` into the database. It creates the v1.0 end
-   state and records migrations `0001`–`0004` in `schema_migrations`, so a
-   later `tools/migrate.php` does not try to re-apply them.
-3. In phpMyAdmin open the SQL tab and create the administrator. Generate the
+1. Check the versions of PHP and of the database in the panel: on this path
+   nothing else compares them with the requirements.
+2. Upload the files as above and create `src/config.php` with the runtime
+   credentials and `OPNG_MFA_KEY`, as described in section 3. You can generate
+   the key on another machine.
+3. Import `database/schema.sql` into the database. It creates the current
+   schema and records its migrations in `schema_migrations`, so a later
+   `tools/migrate.php` does not try to re-apply them.
+4. In phpMyAdmin open the SQL tab and create the administrator. Generate the
    hash on a trusted local machine with PHP (never paste the clear password
    into the server):
 
@@ -223,11 +232,15 @@ offers only phpMyAdmin:
    VALUES ('admin', 'admin@example.com', '$2y$...generated...', 'admin', 0);
    ```
 
-4. Open the site and sign in. Then run the manual checklist: an HTTPS URL,
+5. Open the site and sign in. Then run the manual checklist: an HTTPS URL,
    `display_errors=Off`, `src/config.php` not reachable, `tools/` and
    `database/` not reachable, `/healthz.php` returns `{"status":"ok"}`.
-5. There is intentionally no web installer and no `setup.php`. A one-shot web
-   installer would be another unauthenticated write path and is not shipped.
+6. Without scheduled tasks, nothing empties the trash: use **Admin → Trash →
+   Purge expired threads now** from time to time, and download the backups from
+   the panel.
+
+There is intentionally no web installer and no `setup.php`. A one-shot web
+installer would be another unauthenticated write path and is not shipped.
 
 ## Smoke test
 
@@ -247,7 +260,7 @@ send it as a bearer token:
 OPNG_HEALTHZ_DETAIL_TOKEN="$(openssl rand -hex 32)"
 curl -fsS -H "Authorization: Bearer ${OPNG_HEALTHZ_DETAIL_TOKEN}" \
   https://paste.example.com/healthz.php
-# {"status":"ok","schema":"0006_entry_author_label"}
+# {"status":"ok","schema":"0012_orphan_threads"}
 ```
 
 The comparison uses `hash_equals()`. Never put the token in a URL, a

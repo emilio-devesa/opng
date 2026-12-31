@@ -8,7 +8,16 @@ rollback.
 ## 1. Read the release notes and take a backup
 
 Read `CHANGELOG.md` and the GitHub release notes for the target version. Note
-the minimum PHP/MySQL versions and any schema migration.
+the minimum PHP/MySQL versions and any schema migration, and compare them with
+yours before you replace anything:
+
+```bash
+php -v                                       # the website may use another PHP
+mysql -h localhost -u opng_runtime -p -e 'SELECT VERSION()'
+```
+
+If one of them is too old, update it first and check that the installed version
+of OPNG still works. Then take the backup:
 
 ```bash
 cd /path/to/opng
@@ -199,6 +208,12 @@ Configure the Phase 13 services before enabling them:
 
 ### From 1.4.x to 1.5
 
+- **PHP 8.3 and MySQL 8.4 or MariaDB 11 are now the minimum**; see the exact
+  patches in the [requirements](INSTALL-CLASSIC.md#requirements). PHP 8.2, MySQL
+  5.7 and 8.0 and MariaDB 10 are no longer accepted, because their maintenance
+  ended or OPNG was never tested with them. The installer and the migrations stop
+  on them without changing the database. Version 1.4.0 also works on the new
+  ones, so update the platform first and OPNG afterwards.
 - `0011_trash_actor_and_totp_step` adds `entries.deleted_by` and
   `users.mfa_last_step`, and drops `idx_entries_date`, which `idx_entries_cursor`
   already covers. MySQL and MariaDB rebuild `entries` for it, so keep the site in

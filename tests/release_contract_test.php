@@ -46,6 +46,138 @@ foreach ([
     );
 }
 
+// The supported platform has one declaration, and everything else must agree
+// with it: otherwise nobody tests what the guides promise (CI-06, DOC-06).
+require $root . '/src/includes/requirements.php';
+require $root . '/src/includes/version.php';
+
+/**
+ * @param list<string> $files
+ * @return list<string> every distinct first group of the pattern in the files
+ */
+function release_mentions(string $root, array $files, string $pattern): array
+{
+    $found = [];
+    foreach ($files as $file) {
+        preg_match_all($pattern, (string) file_get_contents("{$root}/{$file}"), $matches);
+        $found = [...$found, ...$matches[1]];
+    }
+    $found = array_values(array_unique($found));
+    sort($found);
+
+    return $found;
+}
+
+/**
+ * @param array<string> $problems
+ */
+function expect_release_none(array $problems, string $message, array &$failures): void
+{
+    expect_release($problems === [], $message . ($problems === [] ? '' : ': ' . implode(', ', $problems)), $failures);
+}
+
+preg_match_all('/>=((\d+\.\d+)\.\d+)/', OPNG_PHP_REQUIREMENT, $php);
+[, $php_minimums, $php_branches] = $php;
+$workflows = ['.github/workflows/ci-tests.yml', '.github/workflows/release.yml', '.github/workflows/container.yml'];
+$composer = json_decode((string) file_get_contents($root . '/composer.json'), true, 16, JSON_THROW_ON_ERROR);
+$extensions = array_keys(array_filter(
+    $composer['require'],
+    static fn (string $package): bool => str_starts_with($package, 'ext-'),
+    ARRAY_FILTER_USE_KEY
+));
+sort($extensions);
+expect_release(
+    $composer['require']['php'] === OPNG_PHP_REQUIREMENT
+    && $extensions === array_map(static fn (string $name): string => "ext-{$name}", OPNG_PHP_EXTENSIONS),
+    'composer.json requires the PHP patches and extensions that the application checks',
+    $failures
+);
+expect_release(
+    release_mentions($root, $workflows, '/^\s+php: \[(.+)\]$/m') === ["'" . implode("', '", $php_branches) . "'"]
+    && array_diff(release_mentions($root, $workflows, "/php-version: '([^']+)'/"), $php_branches) === [],
+    'CI runs on every supported PHP branch and on no other',
+    $failures
+);
+expect_release(
+    release_mentions(
+        $root,
+        [...$workflows, 'deploy/apple-container/start.sh', 'tests/deployment_http_test.sh'],
+        '/\b((?:mysql|mariadb):\d[\d.]*)/'
+    ) === ['mariadb:' . (int) OPNG_MARIADB_REQUIREMENT, 'mysql:' . OPNG_MYSQL_REQUIREMENT],
+    'CI and the container scripts use the oldest supported database versions',
+    $failures
+);
+$base_image = release_mentions(
+    $root,
+    ['deploy/apple-container/Containerfile'],
+    '/^FROM php:(\d+\.\d+\.\d+)-fpm-alpine@sha256:[0-9a-f]{64} AS app$/m'
+);
+expect_release(
+    count($base_image) === 1 && opng_php_version_supported($base_image[0])
+    && preg_match(
+        '#package-ecosystem: docker\s+directory: /deploy/apple-container\s#',
+        (string) file_get_contents($root . '/.github/dependabot.yml')
+    ) === 1,
+    'the image pins a supported PHP version by digest, and Dependabot updates it',
+    $failures
+);
+foreach (['README.md', 'docs/INSTALL-CLASSIC.md'] as $guide) {
+    preg_match('/^## [^\n]*Requirements$(.*?)^##/ms', (string) file_get_contents("{$root}/{$guide}"), $section);
+    $promised = [
+        ...$php_minimums,
+        ...array_map(static fn (string $name): string => "`{$name}`", OPNG_PHP_EXTENSIONS),
+        'MySQL ' . OPNG_MYSQL_REQUIREMENT,
+        'MariaDB ' . (int) OPNG_MARIADB_REQUIREMENT,
+    ];
+    $missing = array_filter(
+        $promised,
+        static fn (string $item): bool => !str_contains(str_replace('**', '', $section[1] ?? ''), $item)
+    );
+    expect_release_none($missing, "{$guide} lists the supported platform", $failures);
+}
+$guides = ['README.md', 'CONTRIBUTING.md', 'docs/INSTALL-CLASSIC.md', 'docs/APPLE-CONTAINER.md',
+    'docs/ARCHITECTURE.md', 'docs/BACKUP-RESTORE.md', 'docs/SECURITY.md'];
+$stale = release_mentions($root, $guides, '/\b(PHP (?:[57]\.\d|8\.[0-2])|MySQL (?:5\.\d|8\.0)|MariaDB 10|MAMP)\b/');
+expect_release_none($stale, 'no guide mentions an unsupported platform', $failures);
+
+$released = ['README.md', 'docs/APPLE-CONTAINER.md', 'deploy/apple-container/Containerfile',
+    'deploy/apple-container/start.sh', 'deploy/apple-container/restore.sh', 'tools/build_release.sh'];
+foreach ($released as $file) {
+    expect_release(
+        release_mentions(
+            $root,
+            [$file],
+            '#(?:NG v|version:\*\* `|opng-app[:-]|/opng:|download/v|--version )(\d+\.\d+\.\d+)#'
+        ) === [OPNG_VERSION],
+        "{$file} names the version " . OPNG_VERSION,
+        $failures
+    );
+}
+
+// The constants of the application share the prefix of its settings.
+$code = [];
+foreach (['src', 'tools'] as $directory) {
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator("{$root}/{$directory}")) as $file) {
+        if ($file->getExtension() === 'php' && !str_starts_with($file->getFilename(), 'config.')) {
+            $code[] = substr($file->getPathname(), strlen($root) + 1);
+        }
+    }
+}
+$constants = release_mentions($root, $code, "/(?:define\(|const )'?(OPNG_\w+)/");
+$settings = array_filter(
+    release_mentions($root, $code, "/'(OPNG_[A-Z0-9_]+)'/"),
+    // The doctor only looks for a leftover of the third one.
+    static fn (string $name): bool => !str_starts_with($name, 'OPNG_TEST_')
+        && !in_array($name, ['OPNG_SEED_PASSWORD', 'OPNG_INSTALL_DB_NAME'], true)
+        && (!in_array($name, $constants, true) || str_starts_with($name, 'OPNG_SESSION_'))
+);
+expect_release(count($settings) > 40, 'the settings of the application can be found in its code', $failures);
+expect_release_none(
+    array_diff($settings, release_mentions($root, ['src/config.example.php'], '/\b(OPNG_[A-Z0-9_]+)\b/')),
+    'src/config.example.php documents every setting',
+    $failures
+);
+
 foreach (['install.php', 'create_admin.php', 'restore.php'] as $tool) {
     $source = file_get_contents($root . '/tools/' . $tool);
     expect_release(
@@ -99,7 +231,6 @@ expect_release(
     && str_contains($build, 'opng-${version}-classic.zip')
     && str_contains($build, 'opng-${version}-classic.tar.gz')
     && str_contains($build, 'src/config.php must never be packaged')
-    && str_contains($build, 'rm -f "$stage/src/config.php"')
     && str_contains($build, 'SHA256SUMS')
     && str_contains($build, 'rm -f "$stage/tools/seed.php"')
     && is_executable($root . '/tools/build_release.sh'),
@@ -281,7 +412,7 @@ if ($failures !== []) {
     exit(1);
 }
 
-foreach (['zip', 'tar', 'bash'] as $command) {
+foreach (['zip', 'tar', 'bash', 'git'] as $command) {
     $path = shell_exec('command -v ' . escapeshellarg($command) . ' 2>/dev/null');
     if (!is_string($path) || trim($path) === '') {
         fwrite(STDERR, "SKIP: {$command} is not available; skipping the archive build check.\n");
@@ -289,36 +420,71 @@ foreach (['zip', 'tar', 'bash'] as $command) {
     }
 }
 
-$temporary = sys_get_temp_dir() . '/opng-release-' . bin2hex(random_bytes(4));
-$version = '0.0.0-test';
-$command = [
-    'bash',
-    $root . '/tools/build_release.sh',
-    '--version',
-    $version,
-    '--output',
-    $temporary,
-];
-$descriptors = [
-    0 => ['pipe', 'r'],
-    1 => ['pipe', 'w'],
-    2 => ['pipe', 'w'],
-];
-$environment = getenv();
-$environment['PATH'] = dirname(PHP_BINARY) . ':' . ($environment['PATH'] ?? '');
-$process = proc_open($command, $descriptors, $pipes, $root, $environment);
-if (!is_resource($process)) {
-    fwrite(STDERR, "FAIL: the release builder could not be started.\n");
-    exit(1);
+/**
+ * @param list<string> $command
+ * @return array{int, string} exit code and combined output
+ */
+function release_run(array $command, string $directory): array
+{
+    $environment = getenv();
+    $environment['PATH'] = dirname(PHP_BINARY) . ':' . ($environment['PATH'] ?? '');
+    $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, $directory, $environment);
+    if (!is_resource($process)) {
+        fwrite(STDERR, "FAIL: {$command[0]} could not be started.\n");
+        exit(1);
+    }
+    $output = (string) stream_get_contents($pipes[1]);
+
+    return [proc_close($process), $output];
 }
-fclose($pipes[0]);
-$stdout = stream_get_contents($pipes[1]);
-$stderr = stream_get_contents($pipes[2]);
-fclose($pipes[1]);
-fclose($pipes[2]);
-$exit_code = proc_close($process);
-if ($exit_code !== 0) {
-    fwrite(STDERR, "FAIL: the release builder failed:\n{$stdout}\n{$stderr}\n");
+
+// The builder packages the last commit (HYG-20): commit a copy of this tree.
+$temporary = sys_get_temp_dir() . '/opng-release-' . bin2hex(random_bytes(4));
+$source = $temporary . '/source';
+[$code, $files] = release_run(['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], $root);
+if ($code !== 0) {
+    fwrite(STDERR, "SKIP: this is not a Git checkout; skipping the archive build check.\n");
+    exit(0);
+}
+foreach (explode("\0", rtrim($files, "\0")) as $file) {
+    if (!is_file("{$root}/{$file}")) {
+        continue;
+    }
+    if (!is_dir(dirname("{$source}/{$file}"))) {
+        mkdir(dirname("{$source}/{$file}"), 0755, true);
+    }
+    copy("{$root}/{$file}", "{$source}/{$file}");
+}
+foreach ([
+    ['git', 'init', '--quiet'],
+    ['git', 'add', '--all'],
+    ['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.test', '-c', 'commit.gpgsign=false',
+        'commit', '--quiet', '--message', 'fixture'],
+] as $command) {
+    [$code, $output] = release_run($command, $source);
+    if ($code !== 0) {
+        fwrite(STDERR, "FAIL: the fixture repository could not be created: {$output}\n");
+        exit(1);
+    }
+}
+
+$version = '0.0.0-test';
+$build_command = ['bash', $source . '/tools/build_release.sh', '--version', $version, '--output', $temporary];
+file_put_contents($source . '/src/draft.php', "<?php\n");
+[$code, $output] = release_run($build_command, $source);
+expect_release(
+    $code === 1 && str_contains($output, 'src/draft.php') && !is_file("{$temporary}/opng-{$version}-classic.zip"),
+    'the builder stops and names the files that are not committed',
+    $failures
+);
+unlink($source . '/src/draft.php');
+
+// Ignored files do not stop it, and never reach the package.
+file_put_contents($source . '/src/config.php', "<?php\n");
+file_put_contents($source . '/database/dump.log', 'private');
+[$code, $output] = release_run($build_command, $source);
+if ($code !== 0) {
+    fwrite(STDERR, "FAIL: the release builder failed:\n{$output}\n");
     exit(1);
 }
 
@@ -363,7 +529,7 @@ foreach (['README.md', 'CHANGELOG.md', 'LICENSE', 'SHA256SUMS', 'tools/install.p
         $failures
     );
 }
-foreach (['/tests/', '/.github/', '/composer.json', '/composer.lock', '/phpstan.neon', '/screenshots/', '/src/config.php', '/.git/', '/tools/seed.php', '/tools/a11y_check.mjs', '/deploy/apple-container/'] as $excluded) {
+foreach (['/tests/', '/.github/', '/composer.json', '/composer.lock', '/phpstan.neon', '/screenshots/', '/src/config.php', '/database/dump.log', '/.git/', '/tools/seed.php', '/tools/a11y_check.mjs', '/tools/build_', '/deploy/apple-container/'] as $excluded) {
     expect_release(
         is_string($zip_listing) && !str_contains($zip_listing, $excluded),
         "the package excludes {$excluded}",

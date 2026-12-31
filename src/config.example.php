@@ -9,15 +9,47 @@
  * `config.php` is git-ignored on purpose: it holds credentials and must never
  * be committed. It is also blocked from HTTP access by `src/.htaccess`.
  *
- * Runtime values can be overridden with environment variables (useful for
- * Docker/CI). The application account should have DML privileges only:
+ * Every setting is an environment variable. On hosting that cannot define
+ * environment variables, set them in config.php with putenv(), as in the
+ * example at the end of this file.
  *
- *     OPNG_DB_HOST  (default: localhost)
- *     OPNG_DB_USER  (default: opng_runtime)
- *     OPNG_DB_PASS  (default: empty)
- *     OPNG_DB_NAME  (default: opng)
+ * Database. The application account should have DML privileges only:
  *
- * Optional runtime limits:
+ *     OPNG_DB_HOST                Host, or host:port (default: localhost).
+ *     OPNG_DB_USER                (default: opng_runtime)
+ *     OPNG_DB_PASS                (default: empty)
+ *     OPNG_DB_NAME                (default: opng)
+ *     OPNG_DB_CONNECT_TIMEOUT     MySQL connection timeout in seconds
+ *                                 (default: 5; accepted range 1-60).
+ *     OPNG_DB_READ_TIMEOUT        Optional MySQL read timeout in seconds
+ *                                 (unset by default; range 1-3600). Set it
+ *                                 above the slowest expected query.
+ *
+ * Production credentials must be unique: set a non-empty OPNG_DB_PASS (or
+ * $mysql_password), never an example value, and rotate it if it was ever
+ * committed or shared.
+ *
+ * Keys. Generate each one with `openssl rand -base64 32`, and keep a copy
+ * outside the server and apart from the database backups:
+ *
+ *     OPNG_MFA_KEY                Encrypts the two-factor secrets of the
+ *                                 administrators, who cannot sign in without
+ *                                 it: exactly 32 bytes encoded as base64. If
+ *                                 it is lost, every administrator has to
+ *                                 enroll again.
+ *     OPNG_HASH_KEY               Secret used to derive HMAC-SHA-256 audit and
+ *                                 rate-limit identifiers. Use 32+ raw bytes or
+ *                                 a base64 value that decodes to 32+ bytes.
+ *                                 Without it the fallback is an unkeyed
+ *                                 SHA-256, which the doctor reports as a
+ *                                 warning because IPs and emails are
+ *                                 low-entropy values.
+ *     OPNG_BACKUP_KEY             Encrypts the external backups before they
+ *                                 leave the server: exactly 32 bytes encoded
+ *                                 as base64. Without it they are not encrypted,
+ *                                 and if it is lost they cannot be restored.
+ *
+ * Address and proxies:
  *
  *     OPNG_FORCE_HTTPS=1          Mark the session cookie Secure when TLS
  *                                 terminates at a proxy that PHP cannot see.
@@ -33,6 +65,12 @@
  *                                 (for example 10.0.0.0/8,192.0.2.10). Only
  *                                 their X-Forwarded-For header is trusted for
  *                                 rate limiting; leave empty otherwise.
+ *     OPNG_HEALTHZ_DETAIL_TOKEN   Makes /healthz.php include the schema version
+ *                                 in the requests that send it as a bearer
+ *                                 token.
+ *
+ * Storage, retention and sessions:
+ *
  *     OPNG_STORAGE_QUOTA_BYTES    Global paste-text quota in bytes
  *                                 (default: 10 GiB).
  *                                 Guests stop at 90% of it.
@@ -42,43 +80,65 @@
  *     OPNG_EXPIRED_RETENTION_DAYS Days after which the same tool deletes
  *                                 expired pastes (0-3650). Unset by default:
  *                                 they are hidden, but never deleted.
- *     OPNG_DB_CONNECT_TIMEOUT     MySQL connection timeout in seconds
- *                                 (default: 5; accepted range 1-60).
- *     OPNG_DB_READ_TIMEOUT        Optional MySQL read timeout in seconds
- *                                 (unset by default; range 1-3600). Set it
- *                                 above the slowest expected query.
- *     OPNG_BACKUP_MAX_SECONDS     Maximum duration of an admin backup
- *                                 (default: 300 seconds).
- *     OPNG_BACKUP_MAX_BYTES       Maximum size of an admin backup
- *                                 (default: 512 MiB).
- *     OPNG_MFA_KEY                Encrypts the two-factor secrets of the
- *                                 administrators, who cannot sign in without
- *                                 it: 32 random bytes encoded as base64
- *                                 (`openssl rand -base64 32`). Keep a copy
- *                                 outside the server; if it is lost, every
- *                                 administrator has to enroll again.
- *     OPNG_HASH_KEY               Secret used to derive HMAC-SHA-256 audit and
- *                                 rate-limit identifiers. Use 32+ raw bytes or
- *                                 a base64 value that decodes to 32+ bytes
- *                                 (for example `openssl rand -base64 32`).
- *                                 Without it the fallback is an unkeyed
- *                                 SHA-256, which the doctor reports as a
- *                                 warning because IPs and emails are
- *                                 low-entropy values.
+ *     OPNG_AUDIT_RETENTION_DAYS   Days that the audit log is kept (default: 90).
+ *     OPNG_SESSION_IDLE_SECONDS   Time without activity that ends a session
+ *                                 (default: 1800; minimum 60).
+ *     OPNG_SESSION_ABSOLUTE_SECONDS
+ *                                 Maximum duration of a session
+ *                                 (default: 43200; minimum 60).
  *
- * On hosting that cannot define environment variables, set them in config.php
- * with putenv(), as in the example at the end of this file.
+ * Mail for account recovery. Without it, visitors cannot ask for a reset link:
  *
- * Production credentials must be unique: set a non-empty OPNG_DB_PASS (or
- * $mysql_password) and never reuse the local MAMP/development example values.
- * Rotate the runtime password if it was ever committed or shared.
+ *     OPNG_MAIL_TRANSPORT         smtp, sendmail (PHP mail()) or log, which
+ *                                 sends nothing and is only for development
+ *                                 (default: log).
+ *     OPNG_MAIL_FROM              Address of the sender.
+ *     OPNG_MAIL_FROM_NAME         (default: Open Pastebin NG)
+ *     OPNG_MAIL_SMTP_HOST
+ *     OPNG_MAIL_SMTP_PORT         (default: 587)
+ *     OPNG_MAIL_SMTP_ENCRYPTION   tls (STARTTLS), ssl or none (default: tls).
+ *     OPNG_MAIL_SMTP_USER
+ *     OPNG_MAIL_SMTP_PASS
+ *     OPNG_MAIL_SMTP_TIMEOUT      Seconds (default: 10; range 1-60).
+ *     OPNG_MAIL_LOG               File used by the log transport (default: the
+ *                                 application log).
  *
- * The CLI installer uses a separate, temporary migration account:
+ * Backups. The first two apply to every SQL backup, and the rest to
+ * tools/backup_external.php and its page in the panel:
  *
- *     OPNG_INSTALL_DB_HOST (defaults to OPNG_DB_HOST)
- *     OPNG_INSTALL_DB_PORT (defaults to mysqli.default_port)
+ *     OPNG_BACKUP_MAX_SECONDS     Maximum duration (default: 300 seconds).
+ *     OPNG_BACKUP_MAX_BYTES       Maximum size (default: 512 MiB).
+ *     OPNG_BACKUP_TARGET          none, local or s3 (default: none).
+ *     OPNG_BACKUP_DIR             Absolute directory of the local copies, used
+ *                                 for nothing else and outside src/.
+ *     OPNG_BACKUP_RETENTION_DAYS  Days that local copies are kept (default: 30;
+ *                                 range 1-3650). It does not apply to s3.
+ *     OPNG_BACKUP_S3_ENDPOINT     For example https://s3.example.com
+ *     OPNG_BACKUP_S3_BUCKET
+ *     OPNG_BACKUP_S3_REGION       (default: us-east-1)
+ *     OPNG_BACKUP_S3_ACCESS_KEY
+ *     OPNG_BACKUP_S3_SECRET_KEY
+ *     OPNG_BACKUP_S3_PREFIX       (default: opng)
+ *     OPNG_BACKUP_S3_PATH_STYLE=0 Put the bucket in the host name instead of
+ *                                 the path.
+ *     OPNG_BACKUP_TIMEOUT         Seconds to wait for the S3 server (default:
+ *                                 30; range 1-600).
+ *     OPNG_VERIFY_DB_HOST         Separate, disposable database server where
+ *     OPNG_VERIFY_DB_PORT         backups are restored to verify them. Never
+ *     OPNG_VERIFY_DB_USER         the server of this site.
+ *     OPNG_VERIFY_DB_PASS
+ *
+ * Command line. The installer, the migrations and the restore tool use a
+ * separate, temporary migration account; do not keep it in this file:
+ *
+ *     OPNG_INSTALL_DB_HOST        (default: OPNG_DB_HOST)
+ *     OPNG_INSTALL_DB_PORT        (default: mysqli.default_port)
  *     OPNG_INSTALL_DB_USER
  *     OPNG_INSTALL_DB_PASS
+ *     OPNG_ADMIN_PASSWORD         Password for tools/create_admin.php when
+ *                                 nobody can type it.
+ *     OPNG_MYSQL_CLIENT           Path of the mysql or mariadb program for
+ *                                 tools/restore.php.
  *
  * OPNG_DEV_RESET is intentionally not set here. Setting it to 1 enables a
  * local-only password-reset email simulation; never enable it in production.
