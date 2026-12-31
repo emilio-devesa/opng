@@ -153,6 +153,13 @@ foreach ($released as $file) {
         $failures
     );
 }
+$changelog = (string) file_get_contents($root . '/CHANGELOG.md');
+expect_release(
+    preg_match('/^## Version (\S+) \((?:unreleased|\d{4}-\d{2}-\d{2})\)$/m', $changelog, $latest) === 1
+    && $latest[1] === OPNG_VERSION,
+    'the changelog begins with the version ' . OPNG_VERSION,
+    $failures
+);
 
 // The constants of the application share the prefix of its settings.
 $code = [];

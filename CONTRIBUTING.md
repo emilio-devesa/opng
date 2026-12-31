@@ -103,7 +103,7 @@ You need Composer and the versions of PHP, its extensions and MySQL or MariaDB l
 The application version has a single source of truth: `OPNG_VERSION` in `src/includes/version.php`. When preparing a release:
 
 1. Bump `OPNG_VERSION` there.
-2. Update the current version in `README.md`, `docs/APPLE-CONTAINER.md`, `deploy/apple-container/` and `tools/build_release.sh`, and add the corresponding release section to `CHANGELOG.md`. `tests/release_contract_test.php` fails when one of them is left behind.
+2. Update the current version in `README.md`, `docs/APPLE-CONTAINER.md`, `deploy/apple-container/` and `tools/build_release.sh`, and add the corresponding release section to `CHANGELOG.md`, with the release date instead of `unreleased`. `tests/release_contract_test.php` fails when a version is left behind, and `release.yml` when the date is missing.
 3. Refresh the screenshots and the version/features on the `gh-pages` site if the interface or release changed.
 4. Run `composer lint`, `composer phpstan` and the non-database tests listed above.
 5. Push the tag `vX.Y.Z`. `release.yml` runs every test again, builds the packages and the container image, and publishes the GitHub Release at the end. To repeat it for a tag that already exists, run `gh workflow run release.yml --ref vX.Y.Z`; never move a published tag.

@@ -28,7 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Verify that the tag matches OPNG_VERSION
+      - name: Verify that the tag matches OPNG_VERSION and the changelog
         run: |
           set -euo pipefail
           if [ "$GITHUB_REF_TYPE" != tag ]; then
@@ -38,6 +38,10 @@ jobs:
           declared="$(sed -n "s/.*define('OPNG_VERSION', '\([^']*\)').*/\1/p" src/includes/version.php | head -n 1)"
           if [ "${GITHUB_REF_NAME#v}" != "$declared" ]; then
             echo "::error::Tag $GITHUB_REF_NAME does not match OPNG_VERSION $declared"
+            exit 1
+          fi
+          if ! grep -qE "^## Version ${declared//./\\.} \([0-9]{4}-[0-9]{2}-[0-9]{2}\)$" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no dated section for version $declared"
             exit 1
           fi
 
