@@ -151,7 +151,7 @@ $trash = file_get_contents($root . '/src/includes/trash.php');
 assert_perf(
     is_string($trash)
         && str_contains($trash, '$maxSeconds')
-        && str_contains($trash, "'remaining' => \$remaining"),
+        && str_contains($trash, "'remaining' => trash_count_overdue("),
     'the trash purge is bounded by time and reports the remaining backlog',
     $failures
 );

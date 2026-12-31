@@ -8,6 +8,7 @@ require("../includes/topic_search.php");
 require("../includes/pagination_cursor.php");
 require("../includes/admin_metrics.php");
 require("../includes/user_quota.php");
+require_once("../includes/sql_backup.php");
 $asset_version = opng_asset_version();
 
 $db = database_connect();
@@ -307,6 +308,12 @@ try {
     $metrics_active_users = [];
 }
 
+// The languages are counted from the entries, so they reveal a wrong counter,
+// and the shares never divide by it (ROB-33).
+$metrics_counted_entries = array_sum(array_column($metrics_languages, 'value'));
+$metrics_share_total = max(1, $metrics_counted_entries);
+$backup_usage = sql_backup_limit_usage($metrics_paste_bytes);
+
 $global_quota_bytes = global_storage_quota_bytes();
 $global_quota_percent = $global_quota_bytes > 0
     ? min(100.0, ($metrics_paste_bytes / $global_quota_bytes) * 100)
@@ -450,6 +457,9 @@ require(__DIR__ . "/../includes/layout_header.php");
         <?php if ($metrics_error): ?>
             <p class="admin-search-error" role="alert" data-i18n="admin_metrics_failed">Metrics could not be loaded.</p>
         <?php else: ?>
+            <?php if ($metrics_counted_entries !== $metrics_total_entries): ?>
+            <p class="admin-search-error" role="alert" data-i18n="admin_counters_mismatch">The storage counters do not match the stored pastes. Run php tools/recount_storage.php to rebuild them.</p>
+            <?php endif; ?>
             <div class="admin-metrics-summary">
                 <article class="admin-metric-card">
                     <h2 data-i18n="admin_metrics_total_pastes">Total pastes</h2>
@@ -474,7 +484,7 @@ require(__DIR__ . "/../includes/layout_header.php");
                         <svg class="admin-pie-chart" viewBox="0 0 42 42" aria-hidden="true">
                             <circle class="admin-pie-base" cx="21" cy="21" r="15.9155"></circle>
                             <?php foreach ($metrics_languages as $slice_index => $language_slice): ?>
-                                <?php $slice_share = $language_slice['value'] / $metrics_total_entries * 100; ?>
+                                <?php $slice_share = $language_slice['value'] / $metrics_share_total * 100; ?>
                                 <?php $slice_color = ($slice_index % 8) + 1; ?>
                                 <circle class="admin-pie-slice admin-pie-color-<?php echo $slice_color; ?>" cx="21" cy="21" r="15.9155"
                                     stroke-dasharray="<?php echo number_format($slice_share, 4, '.', ''); ?> <?php echo number_format(100 - $slice_share, 4, '.', ''); ?>"
@@ -503,7 +513,7 @@ require(__DIR__ . "/../includes/layout_header.php");
                         <svg class="admin-pie-chart" viewBox="0 0 42 42" aria-hidden="true">
                             <circle class="admin-pie-base" cx="21" cy="21" r="15.9155"></circle>
                             <?php foreach ($metrics_active_users as $slice_index => $user_slice): ?>
-                                <?php $slice_share = $user_slice['value'] / $metrics_total_entries * 100; ?>
+                                <?php $slice_share = $user_slice['value'] / $metrics_share_total * 100; ?>
                                 <?php $slice_color = ($slice_index % 8) + 1; ?>
                                 <circle class="admin-pie-slice admin-pie-color-<?php echo $slice_color; ?>" cx="21" cy="21" r="15.9155"
                                     stroke-dasharray="<?php echo number_format($slice_share, 4, '.', ''); ?> <?php echo number_format(100 - $slice_share, 4, '.', ''); ?>"
@@ -788,6 +798,9 @@ require(__DIR__ . "/../includes/layout_header.php");
             <article class="admin-db-card">
                 <h2 data-i18n="admin_download_backup">Download backup</h2>
                 <p class="form-help" data-i18n="admin_backup_warning">The backup contains password hashes. Password-reset tokens are exported as NULL and must be reissued. Store it securely. Importing it replaces tables in the selected database.</p>
+                <?php if ($backup_usage >= OPNG_BACKUP_WARN_PERCENT): ?>
+                <p class="admin-search-error" role="alert"><span data-i18n="admin_backup_limit_warning">Backups will stop working when they reach their size limit. Raise OPNG_BACKUP_MAX_BYTES and OPNG_BACKUP_MAX_SECONDS. Size of the next backup, compared with the limit:</span> <?php echo $backup_usage; ?>%</p>
+                <?php endif; ?>
                 <form action="backup.php" method="post" autocomplete="off">
                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token, ENT_QUOTES, 'UTF-8'); ?>">
                     <button type="button" class="admin-action-trigger" data-admin-dialog-open aria-haspopup="dialog" aria-controls="admin-backup-dialog" data-i18n="admin_download_backup">Download backup</button>

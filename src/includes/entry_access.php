@@ -111,6 +111,37 @@ function entry_expiry_from_option(mixed $option, ?int $now = null): ?string
 }
 
 /**
+ * Days that an expired thread stays stored before tools/trash_purge.php deletes
+ * it. Null keeps it for ever, which is the default (SEC-40).
+ */
+function expired_retention_days(): ?int
+{
+    $value = filter_var(getenv('OPNG_EXPIRED_RETENTION_DAYS'), FILTER_VALIDATE_INT, [
+        'options' => ['min_range' => 0, 'max_range' => 3650],
+    ]);
+
+    return $value === false ? null : $value;
+}
+
+/**
+ * Tell the author what happens to the text after it expires.
+ */
+function entry_expiry_note_render(string $id): void
+{
+    $days = expired_retention_days();
+    echo '<p id="' . $id . '" class="form-help field-note">';
+    if ($days === null) {
+        echo '<span data-i18n="expiry_note_kept">'
+            . 'Once it expires nobody can open the entry, but its text stays stored on the server.</span>';
+    } else {
+        echo '<span data-i18n="expiry_note_deleted">'
+            . 'Once it expires nobody can open the entry. Days until its text is deleted from the server:</span> '
+            . $days;
+    }
+    echo '</p>';
+}
+
+/**
  * @param array<string, mixed> $entry
  */
 function entry_is_deleted(array $entry): bool

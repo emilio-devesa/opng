@@ -54,6 +54,7 @@ $applied = [];
 $admins = 0;
 $mfa_active_admins = 0;
 $trash_overdue = null;
+$text_bytes = null;
 
 try {
     $db = new mysqli($mysql_server, $mysql_username, $mysql_password, $mysql_dbname);
@@ -93,11 +94,21 @@ try {
 
     try {
         // Two days of margin: a daily schedule must never raise this warning.
-        $overdue_before = gmdate('Y-m-d H:i:s', time() - (trash_retention_days() + 2) * 86400);
-        $trash_overdue = trash_count_overdue($db, $overdue_before);
+        $trash_overdue = trash_count_overdue($db, trash_purge_cutoffs(null, 2));
     } catch (mysqli_sql_exception $exception) {
         // An older schema without the trash is reported by the schema check.
         $trash_overdue = null;
+    }
+
+    try {
+        $result = $db->query("SELECT used_bytes FROM storage_counters WHERE counter_key = 'global'");
+        $row = $result instanceof mysqli_result ? $result->fetch_assoc() : null;
+        $text_bytes = is_array($row) ? (int) $row['used_bytes'] : null;
+        if ($result instanceof mysqli_result) {
+            $result->free();
+        }
+    } catch (mysqli_sql_exception $exception) {
+        $text_bytes = null;
     }
 
     $db->close();
@@ -129,6 +140,8 @@ $context = [
     'admins' => $admins,
     'mfa_active_admins' => $mfa_active_admins,
     'trash_overdue' => $trash_overdue,
+    'expired_retention' => getenv('OPNG_EXPIRED_RETENTION_DAYS') ?: null,
+    'text_bytes' => $text_bytes,
     'strict' => $options['strict'],
 ];
 

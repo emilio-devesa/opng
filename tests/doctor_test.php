@@ -49,6 +49,8 @@ $base = [
     'admins' => 2,
     'mfa_active_admins' => 1,
     'trash_overdue' => 0,
+    'expired_retention' => '30',
+    'text_bytes' => 100 * 1024 * 1024,
     'strict' => false,
 ];
 
@@ -58,7 +60,7 @@ expect_doctor(
     $summary[OPNG_DOCTOR_FAIL] === 0
         && $summary[OPNG_DOCTOR_WARN] === 0
         && $summary[OPNG_DOCTOR_SKIP] === 0
-        && count($results) === 15,
+        && count($results) === 17,
     'a healthy production context passes every check',
     $failures
 );
@@ -82,7 +84,9 @@ expect_doctor(
         && ($by_id['mfa_key'] ?? null) === OPNG_DOCTOR_OK
         && ($by_id['hash_key'] ?? null) === OPNG_DOCTOR_OK
         && ($by_id['external_backup'] ?? null) === OPNG_DOCTOR_OK
-        && ($by_id['trash_purge'] ?? null) === OPNG_DOCTOR_OK,
+        && ($by_id['trash_purge'] ?? null) === OPNG_DOCTOR_OK
+        && ($by_id['expired_pastes'] ?? null) === OPNG_DOCTOR_OK
+        && ($by_id['backup_limit'] ?? null) === OPNG_DOCTOR_OK,
     'the checklist reports every required deployment control',
     $failures
 );
@@ -161,6 +165,26 @@ $cases = [
     'an invalid MFA key fails' => [
         array_replace($base, ['mfa_key' => 'too-short']),
         'mfa_key',
+        OPNG_DOCTOR_FAIL,
+    ],
+    'keeping expired pastes is a valid choice' => [
+        array_replace($base, ['expired_retention' => null]),
+        'expired_pastes',
+        OPNG_DOCTOR_OK,
+    ],
+    'a retention for expired pastes that cannot be read fails' => [
+        array_replace($base, ['expired_retention' => '30 days']),
+        'expired_pastes',
+        OPNG_DOCTOR_FAIL,
+    ],
+    'a database whose backup comes close to its limit is a warning' => [
+        array_replace($base, ['text_bytes' => 180 * 1024 * 1024]),
+        'backup_limit',
+        OPNG_DOCTOR_WARN,
+    ],
+    'a database that no longer fits in a backup fails' => [
+        array_replace($base, ['text_bytes' => 256 * 1024 * 1024]),
+        'backup_limit',
         OPNG_DOCTOR_FAIL,
     ],
     'trashed threads past their retention are a warning' => [

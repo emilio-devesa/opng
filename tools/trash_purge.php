@@ -1,13 +1,16 @@
 <?php
 /**
- * Purge trashed threads past their retention window (10.3).
+ * Purge the threads past their retention period (10.3).
  *
  * Usage (from the repository root):
  *   php tools/trash_purge.php [days]
  *
  * - CLI only.
- * - Without an argument it uses OPNG_TRASH_RETENTION_DAYS (7 by default).
- * - Removes expired threads in bounded batches. Each thread is one transaction
+ * - The argument is the retention of the trash. Without it, the value comes from
+ *   OPNG_TRASH_RETENTION_DAYS (7 by default).
+ * - It also deletes the pastes that expired more than
+ *   OPNG_EXPIRED_RETENTION_DAYS ago. They are kept when it is not set.
+ * - Removes threads in bounded batches. Each thread is one transaction
  *   that follows the global lock order storage_counters -> users -> entries and
  *   updates the counters exactly. A run stops after a thread/time budget, so
  *   cron or a systemd timer resumes the backlog on the next invocation.
@@ -43,7 +46,7 @@ try {
     $db->close();
     echo "Purged {$result['purged']} entr(ies) from {$result['threads']} thread(s) and released {$result['bytes']} bytes.\n";
     if ($result['remaining'] > 0) {
-        echo "{$result['remaining']} expired thread(s) remain; run the command again or wait for the next schedule.\n";
+        echo "{$result['remaining']} overdue thread(s) remain; run the command again or wait for the next schedule.\n";
     }
     exit(0);
 } catch (mysqli_sql_exception | RuntimeException $exception) {

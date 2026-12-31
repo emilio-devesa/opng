@@ -52,6 +52,11 @@ if ($config_errors !== []) {
     opng_error_redirect('error_external_backup_config', '../error.php');
 }
 
+// The same allowance as admin/backup.php (ROB-29).
+if (function_exists('set_time_limit')) {
+    @set_time_limit(sql_backup_max_seconds() + 30);
+}
+
 try {
     if ($action === 'run') {
         $result = external_backup_run($db);

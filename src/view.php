@@ -394,7 +394,7 @@ require(__DIR__ . "/includes/layout_header.php");
                         <?php endforeach; ?>
                     </select>
                     <label for="edit_expiry" data-i18n="expiry_label">Expires:</label>
-                    <select id="edit_expiry" name="expiry">
+                    <select id="edit_expiry" name="expiry" aria-describedby="edit-expiry-note">
                         <option value="keep" selected data-i18n="expiry_keep">Keep current expiry</option>
                         <?php foreach (entry_expiry_options() as $value => $label_key): ?>
                         <option value="<?php echo htmlspecialchars($value, ENT_QUOTES, 'UTF-8'); ?>" data-i18n="<?php echo htmlspecialchars($label_key, ENT_QUOTES, 'UTF-8'); ?>">
@@ -402,6 +402,7 @@ require(__DIR__ . "/includes/layout_header.php");
                         </option>
                         <?php endforeach; ?>
                     </select>
+                    <?php entry_expiry_note_render('edit-expiry-note'); ?>
                     <div class="field-label-row">
                         <label for="edit_protection_password" data-i18n="protection_password_replace_label">New protection password (optional):</label>
                         <button class="field-help-trigger" type="button" data-help-trigger aria-label="Password protection help" title="Password protection help" aria-expanded="false" aria-controls="edit-protection-password-help" data-i18n-aria-label="protection_password_help_label" data-i18n-title="protection_password_help_label"><?php echo opng_icon('info'); ?></button>

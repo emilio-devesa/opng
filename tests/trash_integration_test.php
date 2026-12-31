@@ -298,6 +298,39 @@ try {
     );
     $checkCounters();
 
+    // Expired threads are deleted only when the installation asks for it, and
+    // only once every entry has expired (SEC-40).
+    foreach (['gone' => 40, 'recent' => 5, 'mixed' => 40] as $case => $days) {
+        trash_insert_entry($db, $case, null, $case, 0, $owner_id, $owner_name, 'expired ' . $case);
+        trash_insert_entry($db, $case . '-reply', $case, $case, 1, $reply_id, $reply_name, 'expired reply');
+        $db->query("UPDATE entries SET expires_at = UTC_TIMESTAMP() - INTERVAL {$days} DAY WHERE root_id = '{$case}'");
+    }
+    $db->query("UPDATE entries SET expires_at = NULL WHERE id = 'mixed-reply'");
+    trash_seed_counters($db);
+    $expiredIds = static fn (): array => array_column(
+        $db->query("SELECT id FROM entries WHERE root_id IN ('gone', 'recent', 'mixed') ORDER BY id")->fetch_all(),
+        0
+    );
+    putenv('OPNG_EXPIRED_RETENTION_DAYS');
+    trash_assert(
+        trash_purge_expired($db)['threads'] === 0 && count($expiredIds()) === 6,
+        'expired threads stay stored by default'
+    );
+    putenv('OPNG_EXPIRED_RETENTION_DAYS=30');
+    trash_assert(trash_count_overdue($db, trash_purge_cutoffs()) === 1, 'the doctor counts expired threads too');
+    $result = trash_purge_expired($db);
+    trash_assert(
+        $result === ['purged' => 2, 'bytes' => 25, 'threads' => 1, 'remaining' => 0]
+            && $expiredIds() === ['mixed', 'mixed-reply', 'recent', 'recent-reply'],
+        'the purge deletes the threads that expired before the period, with their replies'
+    );
+    $checkCounters();
+    putenv('OPNG_EXPIRED_RETENTION_DAYS=0');
+    trash_purge_expired($db);
+    trash_assert($expiredIds() === ['mixed', 'mixed-reply'], 'zero days deletes them in the next run');
+    $checkCounters();
+    putenv('OPNG_EXPIRED_RETENTION_DAYS');
+
     // Migration 0011 on an installation that already had threads in its trash.
     $db->query('ALTER TABLE entries DROP COLUMN deleted_by, ADD INDEX idx_entries_date (`date`)');
     $db->query('ALTER TABLE users DROP COLUMN mfa_last_step');

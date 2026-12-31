@@ -37,6 +37,12 @@ assert_global_quota(
     'the default global quota is 10 GiB'
 );
 
+assert_global_quota(
+    true,
+    guest_storage_quota_bytes() === 9 * 1024 * 1024 * 1024,
+    'guests can use 90 % of the global quota'
+);
+
 foreach ([
     'global_quota_lock',
     'global_quota_consume',

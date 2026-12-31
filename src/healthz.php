@@ -65,7 +65,6 @@ try {
 
     $disk_free = @disk_free_space(dirname(__DIR__));
     $storage_ok = $used_bytes >= 0
-        && $used_bytes < global_storage_quota_bytes()
         && ($disk_free === false || $disk_free > 16 * 1024 * 1024);
 } catch (mysqli_sql_exception $exception) {
     error_log('OPNG healthz.php: ' . $exception->getMessage());
@@ -81,6 +80,11 @@ if ($schema === null || !$storage_ok) {
 
 $detail_token = getenv('OPNG_HEALTHZ_DETAIL_TOKEN');
 $payload = ['status' => 'ok'];
+// Pastes can still be read with a full quota, which anybody can fill from
+// outside, so it warns the monitoring but does not report an outage (ROB-30).
+if ($used_bytes >= guest_storage_quota_bytes()) {
+    $payload['storage'] = 'low';
+}
 if (
     healthz_detail_authorized(
         is_string($detail_token) ? $detail_token : null,

@@ -104,7 +104,9 @@ function opng_doctor_https_state(?string $public_url): ?bool
  *   mfa_key           ?string  raw OPNG_MFA_KEY value (never printed)
  *   admins            int      administrator accounts
  *   mfa_active_admins int      administrators with MFA enabled
- *   trash_overdue     ?int     trashed threads well past their retention
+ *   trash_overdue     ?int     trashed or expired threads well past their retention
+ *   expired_retention ?string  raw OPNG_EXPIRED_RETENTION_DAYS value
+ *   text_bytes        ?int     stored paste text, to estimate the SQL dump
  *   strict            bool     whether warnings should be treated as failures
  *
  * @param array<string, mixed> $context
@@ -307,13 +309,69 @@ function opng_doctor_checks(array $context): array
         $trash_detail = 'Skipped because the trash could not be inspected.';
     } elseif ($trash_overdue > 0) {
         $trash_status = OPNG_DOCTOR_WARN;
-        $trash_detail = $trash_overdue . ' trashed thread(s) are past their retention period and still use storage;'
+        $trash_detail = $trash_overdue . ' thread(s) are past their retention period and still use storage;'
             . ' schedule php tools/trash_purge.php daily.';
     } else {
         $trash_status = OPNG_DOCTOR_OK;
-        $trash_detail = 'No trashed thread is overdue.';
+        $trash_detail = 'No thread is overdue.';
     }
     $results[] = opng_doctor_result('trash_purge', 'Trash purge', $trash_status, $trash_detail);
+
+    // Expired pastes are hidden at once but stay stored unless the operator
+    // chooses a period (SEC-40).
+    $expired_retention = $context['expired_retention'] ?? null;
+    $expired_days = filter_var($expired_retention, FILTER_VALIDATE_INT, [
+        'options' => ['min_range' => 0, 'max_range' => 3650],
+    ]);
+    if ($expired_retention === null || $expired_retention === '') {
+        $results[] = opng_doctor_result(
+            'expired_pastes',
+            'Expired pastes',
+            OPNG_DOCTOR_OK,
+            'Expired pastes are hidden but stay stored. Set OPNG_EXPIRED_RETENTION_DAYS to delete them.'
+        );
+    } elseif ($expired_days === false) {
+        $results[] = opng_doctor_result(
+            'expired_pastes',
+            'Expired pastes',
+            OPNG_DOCTOR_FAIL,
+            'OPNG_EXPIRED_RETENTION_DAYS must be a whole number of days from 0 to 3650;'
+                . ' until then expired pastes are not deleted.'
+        );
+    } else {
+        $results[] = opng_doctor_result(
+            'expired_pastes',
+            'Expired pastes',
+            OPNG_DOCTOR_OK,
+            'tools/trash_purge.php deletes pastes ' . $expired_days . ' day(s) after they expire.'
+        );
+    }
+
+    // A dump over the limit stops, so warn before the backups do (ROB-29).
+    $text_bytes = $context['text_bytes'] ?? null;
+    if (!is_int($text_bytes)) {
+        $results[] = opng_doctor_result(
+            'backup_limit',
+            'Backup size',
+            OPNG_DOCTOR_SKIP,
+            'Skipped because the storage counter could not be read.'
+        );
+    } else {
+        $backup_usage = sql_backup_limit_usage($text_bytes);
+        $results[] = opng_doctor_result(
+            'backup_limit',
+            'Backup size',
+            match (true) {
+                $backup_usage >= 100 => OPNG_DOCTOR_FAIL,
+                $backup_usage >= OPNG_BACKUP_WARN_PERCENT => OPNG_DOCTOR_WARN,
+                default => OPNG_DOCTOR_OK,
+            },
+            'A SQL backup needs about ' . $backup_usage . '% of OPNG_BACKUP_MAX_BYTES.'
+                . ($backup_usage >= OPNG_BACKUP_WARN_PERCENT
+                    ? ' Raise it, and OPNG_BACKUP_MAX_SECONDS, before backups stop working.'
+                    : '')
+        );
+    }
 
     // Mail transport (10.1): validate the selected transport at startup. The
     // `log` transport is valid for development and never reaches a mailbox.

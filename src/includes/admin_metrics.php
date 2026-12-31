@@ -175,6 +175,27 @@ function admin_metrics_is_valid(mixed $metrics): bool
  */
 function admin_metrics_compute(mysqli $db): array
 {
+    // One snapshot: writes change the counters and the entries together, so any
+    // difference between their totals is a real drift.
+    $db->begin_transaction(MYSQLI_TRANS_START_READ_ONLY | MYSQLI_TRANS_START_WITH_CONSISTENT_SNAPSHOT);
+    try {
+        return admin_metrics_query($db);
+    } finally {
+        $db->commit();
+    }
+}
+
+/**
+ * @return array{
+ *   total_entries: int,
+ *   total_users: int,
+ *   paste_bytes: int,
+ *   languages: list<array{label: string, value: int}>,
+ *   active_users: list<array{label: string, value: int}>
+ * }
+ */
+function admin_metrics_query(mysqli $db): array
+{
     // The global counters are maintained inside every write transaction, so a
     // dashboard refresh no longer scans entries for COUNT/SUM (PERF-17). The
     // fallback only covers a missing counter row, for example after a manually
@@ -275,7 +296,7 @@ function admin_metrics_compute(mysqli $db): array
     }
     $active_users_result->free();
 
-    $remaining_user_entries = $metrics['total_entries'] - $top_user_entries;
+    $remaining_user_entries = array_sum(array_column($metrics['languages'], 'value')) - $top_user_entries;
     if ($remaining_user_entries > 0) {
         $metrics['active_users'][] = [
             'label' => '',

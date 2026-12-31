@@ -53,6 +53,8 @@ class Forms(html.parser.HTMLParser):
         elif tag == "input" and a.get("name"):
             unchecked = a.get("type") in ("checkbox", "radio") and "checked" not in a
             self._add(a["name"], None if unchecked else a.get("value", ""), "required" in a, a.get("value", "on"))
+        elif tag == "button" and a.get("name"):
+            self._add(a["name"], None, False, a.get("value", ""))
         elif tag == "textarea" and a.get("name"):
             self._add(a["name"], "", "required" in a)
         elif tag == "select" and a.get("name"):
@@ -121,7 +123,7 @@ class Client(Browser):
         with response:
             return Page(response.status, response.geturl(), response.headers, response.read().decode())
 
-    def submit(self, page, action, match=None, follow=True, **values):
+    def submit(self, page, action, match=None, /, follow=True, **values):
         """Submit the form that posts to `action`. True ticks a checkbox."""
         current = urllib.parse.urlsplit(page.url)
         for form in Forms(page.html).forms:
@@ -324,6 +326,79 @@ def only_administrators_restore_what_they_removed(site):
     assert site.sql(state) == "0"
     admin.submit(admin.open("/admin/trash.php"), "trash_action.php", {"input_ID": entry, "action": "restore"})
     assert site.sql(state) == "1"
+
+
+@scenario
+def replies_outlive_the_account_that_started_the_thread(site):
+    """ROB-27: nobody could delete them, and the trash and its purge ignored them."""
+    reader, admin = site.user("reader"), site.admin()
+    site.sql("INSERT INTO users(username,email,password_hash) SELECT 'leaver','leaver@example.test',password_hash "
+             "FROM users WHERE username='writer'")
+    thread = site.paste(site.user("leaver"), input_topic="abandoned")
+    reader.submit(reader.open(f"/view.php?id={thread}&tab=reply"), "submit.php", input_text="still here")
+    reply = site.sql(f"SELECT id FROM entries WHERE parent_id='{thread}'")
+    admin.submit(admin.open("/admin/admin.php"), "user_action.php", {"delete_mode": "preserve"},
+                 admin_record_number=site.sql("SELECT id FROM users WHERE username='leaver'"), action=True,
+                 delete_mode="delete_entries", confirm_action=True, current_password=PASSWORD, mfa_code=site.code())
+    assert site.sql(f"SELECT COUNT(*) FROM entries WHERE id='{thread}'") == "0"
+    assert "still here" in reader.open(f"/view.php?id={reply}").html
+    site.trash(reader, reply)
+    assert f'value="{reply}"' in reader.open("/auth/trash.php").html
+    admin.submit(admin.open("/admin/trash.php"), "trash_action.php", {"input_ID": reply, "action": "purge"},
+                 confirm_purge=True, current_password=PASSWORD, mfa_code=site.code())
+    assert site.sql(f"SELECT COUNT(*) FROM entries WHERE id='{reply}'") == "0"
+    assert site.sql("SELECT used_bytes=(SELECT SUM(OCTET_LENGTH(text)) FROM entries) AND "
+                    "used_entries=(SELECT COUNT(*) FROM entries) FROM storage_counters WHERE counter_key='global'") == "1"
+
+
+@scenario
+def the_form_says_what_happens_to_expired_text(site):
+    """SEC-40: the text of an expired paste stays stored unless the operator decides otherwise."""
+    page = site.client().open("/pastebin.php").html
+    assert "expiry_note_kept" in page and "expiry_note_deleted" not in page
+    page = Client(site.keyless).open("/pastebin.php").html  # OPNG_EXPIRED_RETENTION_DAYS=30
+    assert "expiry_note_kept" not in page and re.search(r'expiry_note_deleted">[^<]+</span> 30</p>', page)
+
+
+@scenario
+def a_full_quota_does_not_look_like_an_outage(site):
+    """ROB-30: guests could fill the quota, and then the health check failed."""
+    owner, guest, quota = site.user("writer"), site.client(), 10 * 1024 ** 3
+
+    def publish(client, used):
+        site.sql(f"UPDATE storage_counters SET used_bytes={used} WHERE counter_key='global'")
+        page = client.open("/pastebin.php")
+        captcha = {"captcha_answer": site.solve_captcha(client)} if client is guest else {}
+        return client.submit(page, "submit.php", input_topic="quota", input_text="text", **captcha)
+
+    try:
+        for used, health, for_guest, for_account in (
+                (quota // 2, {"status": "ok"}, "/view.php", "/view.php"),
+                (quota * 95 // 100, {"status": "ok", "storage": "low"}, "error_guest_storage_quota", "/view.php"),
+                (quota, {"status": "ok", "storage": "low"}, "error_global_storage_quota", "error_global_storage_quota")):
+            assert for_guest in publish(guest, used).url, ("guest", used)
+            assert for_account in publish(owner, used).url, ("account", used)
+            page = guest.open("/healthz.php")
+            assert page.status == 200 and json.loads(page.html) == health, (used, page.status, page.html)
+    finally:
+        site.sql("UPDATE storage_counters SET used_bytes=(SELECT SUM(OCTET_LENGTH(text)) FROM entries) "
+                 "WHERE counter_key='global'")
+
+
+@scenario
+def the_dashboard_survives_and_reports_wrong_totals(site):
+    """ROB-33: it divided by the counter. ROB-29: backups failed without a warning."""
+    admin = site.admin()
+    assert not re.search("admin_counters_mismatch|admin_backup_limit_warning", admin.open("/admin/admin.php").html)
+    site.sql("DELETE FROM admin_metrics_cache; "
+             f"UPDATE storage_counters SET used_entries=0, used_bytes={200 * 1024 ** 2} WHERE counter_key='global'")
+    try:
+        page = admin.open("/admin/admin.php")
+        assert page.status == 200 and "admin_counters_mismatch" in page.html, page.status
+        assert re.search(r"admin_backup_limit_warning.*?</span> 78%</p>", page.html)
+    finally:
+        site.sql("DELETE FROM admin_metrics_cache; UPDATE storage_counters SET used_entries=(SELECT COUNT(*) FROM "
+                 "entries), used_bytes=(SELECT SUM(OCTET_LENGTH(text)) FROM entries) WHERE counter_key='global'")
 
 
 @scenario
@@ -553,6 +628,7 @@ def main():
                        OPNG_MAIL_FROM="opng@example.test", OPNG_MAIL_SMTP_HOST="127.0.0.1",
                        OPNG_MAIL_SMTP_PORT=str(mailbox.server_address[1]), OPNG_MAIL_SMTP_ENCRYPTION="none")
             keyed = dict(env, OPNG_MFA_KEY=base64.b64encode(os.urandom(32)).decode())
+            env["OPNG_EXPIRED_RETENTION_DAYS"] = "30"
             with server(directory, keyed) as base, server(directory, env) as keyless:
                 site = Site(base, keyless, sql, directory)
                 for check in SCENARIOS:

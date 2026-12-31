@@ -145,6 +145,12 @@ try {
         $db->close();
         opng_error_redirect('error_global_storage_quota');
     }
+    if ($user_id === null && !global_quota_allows($global_used, $text_bytes, guest_storage_quota_bytes())) {
+        $db->rollback();
+        $transaction_started = false;
+        $db->close();
+        opng_error_redirect('error_guest_storage_quota');
+    }
 
     $author_label = 'Guest';
     if ($user_id !== null) {

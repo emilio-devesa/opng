@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 const OPNG_USER_QUOTA_BYTES = 100 * 1024 * 1024;
 const OPNG_DEFAULT_GLOBAL_QUOTA_BYTES = 10 * 1024 * 1024 * 1024;
+const OPNG_GUEST_QUOTA_PERCENT = 90;
 
 /**
  * Global paste-text quota. Override with OPNG_STORAGE_QUOTA_BYTES (bytes).
@@ -18,6 +19,15 @@ function global_storage_quota_bytes(): int
     $value = filter_var($raw, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 
     return $value === false ? OPNG_DEFAULT_GLOBAL_QUOTA_BYTES : $value;
+}
+
+/**
+ * Guests stop publishing before the quota is full, so nobody can block the
+ * accounts from outside (ROB-30).
+ */
+function guest_storage_quota_bytes(): int
+{
+    return (int) (global_storage_quota_bytes() / 100 * OPNG_GUEST_QUOTA_PERCENT);
 }
 
 /**

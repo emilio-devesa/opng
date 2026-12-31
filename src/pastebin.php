@@ -87,13 +87,14 @@ require(__DIR__ . "/includes/layout_header.php");
             <?php endif; ?>
 
             <label for="input_expiry" data-i18n="expiry_label">Expires:</label>
-            <select id="input_expiry" name="expiry">
+            <select id="input_expiry" name="expiry" aria-describedby="input-expiry-note">
                 <?php foreach (entry_expiry_options() as $value => $label_key): ?>
                 <option value="<?php echo htmlspecialchars($value, ENT_QUOTES, 'UTF-8'); ?>" data-i18n="<?php echo htmlspecialchars($label_key, ENT_QUOTES, 'UTF-8'); ?>">
                     <?php echo htmlspecialchars($value === 'never' ? 'Never' : $value, ENT_QUOTES, 'UTF-8'); ?>
                 </option>
                 <?php endforeach; ?>
             </select>
+            <?php entry_expiry_note_render('input-expiry-note'); ?>
 
             <div class="field-label-row">
                 <label for="input_protection_password" data-i18n="protection_password_label">Password protection (optional):</label>

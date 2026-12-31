@@ -15,6 +15,7 @@ class SqlBackupLimitException extends RuntimeException
 // and the restore fast without risking an unbounded statement or memory spike.
 const OPNG_BACKUP_BATCH_ROWS = 200;
 const OPNG_BACKUP_BATCH_BYTES = 1048576;
+const OPNG_BACKUP_WARN_PERCENT = 70;
 
 /**
  * Read the backup time limit from the environment.
@@ -40,6 +41,15 @@ function sql_backup_max_bytes(): int
     }
 
     return $value;
+}
+
+/**
+ * Percentage of the byte limit that a dump of this much paste text needs. Text
+ * is written as hexadecimal, two bytes for each stored one (ROB-29).
+ */
+function sql_backup_limit_usage(int $text_bytes): int
+{
+    return (int) round($text_bytes * 2 / sql_backup_max_bytes() * 100);
 }
 
 /**
