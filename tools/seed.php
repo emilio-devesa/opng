@@ -59,7 +59,9 @@ if ($other_accounts > 0) {
     );
     exit(1);
 }
-if (!in_array('--force', array_slice($argv, 1), true)) {
+// PHP 8.5 may report register_argc_argv=Off while the CLI still defines
+// $argv; $_SERVER['argv'] is available in every CLI invocation.
+if (!in_array('--force', array_slice($_SERVER['argv'] ?? [], 1), true)) {
     echo "This adds sample pastes and accounts, two of them administrators, to '{$mysql_dbname}'.\n";
     echo 'Type SEED to continue: ';
     if (trim((string) fgets(STDIN)) !== 'SEED') {
