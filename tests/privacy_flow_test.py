@@ -77,7 +77,7 @@ def server(directory, env):
         port = sock.getsockname()[1]
     address = f"127.0.0.1:{port}"
     process = subprocess.Popen(["php", "-d", f"session.save_path={directory}", "-S", address, "-t", directory/"src"],
-                               env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                               env=dict(env, OPNG_PUBLIC_URL="http://" + address), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         for _ in range(100):
             if process.poll() is not None:
@@ -193,6 +193,8 @@ def exercise(first, second, sql, directory):
     fresh = Browser(first)
     challenge = fresh.login("admin")[2]
     secret = seed(pages[winner])
+    # Only so that this test does not wait 30 seconds for the next code.
+    sql("UPDATE users SET mfa_last_step=NULL WHERE username='admin'")
     fresh.request("/auth/mfa.php", dict(csrf_token=csrf(challenge), mfa_code=otp(secret)))
     assert fresh.request("/auth/security.php")[0] == 200
     assert fresh.request("/view.php?id="+entry)[0] == 200
@@ -211,18 +213,17 @@ def exercise(first, second, sql, directory):
     assert replay.request("/auth/security.php")[0] == 403
     stale = Browser(first)
     challenge = stale.login("admin")[2]
-    sql("UPDATE users SET session_version=session_version+1 WHERE username='admin'")
+    sql("UPDATE users SET session_version=session_version+1, mfa_last_step=NULL WHERE username='admin'")
     stale.request("/auth/mfa.php", dict(csrf_token=csrf(challenge), mfa_code=otp(secret)))
     assert stale.request("/auth/security.php")[0] == 403
 
-    optional = Browser(second)
-    optional.login("secondadmin")
-    page = optional.request("/auth/security.php?enroll=1")[2]
-    assert seed(optional.request("/auth/security.php")[2]) == seed(page)
-    response = optional.request("/auth/security.php", dict(action="confirm_enroll", csrf_token=csrf(page),
-                                                           mfa_code=otp(seed(page))))
+    # The other administrators must enroll too.
+    other = Browser(second)
+    page = other.login("secondadmin")[2]
+    assert other.request("/admin/admin.php")[0] == 403
+    response = other.request("/auth/mfa_enroll.php", dict(csrf_token=csrf(page), mfa_code=otp(seed(page))))
     assert response[0] == 200 and "recovery-code-list" in response[2]
-    assert optional.request("/auth/security.php")[0] == 200
+    assert other.request("/auth/security.php")[0] == 200
 
 
 def exercise_p02(first, instrument, sql):

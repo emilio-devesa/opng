@@ -10,6 +10,8 @@ require_once __DIR__ . '/mfa.php';
 require_once __DIR__ . '/entry_access.php';
 
 const OPNG_MFA_PENDING_TTL = 300;
+// Enrollment may include installing an authenticator application.
+const OPNG_MFA_ENROLL_TTL = 900;
 
 /**
  * Establish the authenticated identity after every factor has passed.
@@ -29,7 +31,7 @@ function auth_login_user(array $user): void
     entry_clear_unlocked();
     csrf_rotate();
     auth_clear_pending_mfa();
-    unset($_SESSION['redirect_after_login'], $_SESSION['mfa_security_enroll']);
+    unset($_SESSION['mfa_security_enroll']);
 }
 
 /**
@@ -37,7 +39,7 @@ function auth_login_user(array $user): void
  *
  * @param array{id: int|string, username: string, role: string, session_version: int|string} $user
  */
-function auth_begin_mfa(array $user, bool $enrollRequired, string $redirectUrl): void
+function auth_begin_mfa(array $user, bool $enrollRequired): void
 {
     session_regenerate_id(true);
     auth_clear_pending_mfa();
@@ -48,14 +50,13 @@ function auth_begin_mfa(array $user, bool $enrollRequired, string $redirectUrl):
         'enroll_required' => $enrollRequired,
         'session_version' => (int) $user['session_version'],
         'secret' => $enrollRequired ? mfa_generate_secret() : null,
-        'redirect' => $redirectUrl,
-        'expires' => time() + OPNG_MFA_PENDING_TTL,
+        'expires' => time() + ($enrollRequired ? OPNG_MFA_ENROLL_TTL : OPNG_MFA_PENDING_TTL),
     ];
     csrf_rotate();
 }
 
 /**
- * @return array{user_id: int, username: string, role: string, enroll_required: bool, session_version: int, secret: ?string, redirect: string, expires: int}|null
+ * @return array{user_id: int, username: string, role: string, enroll_required: bool, session_version: int, secret: ?string, expires: int}|null
  */
 function auth_pending_mfa(): ?array
 {
@@ -85,7 +86,6 @@ function auth_pending_mfa(): ?array
         'enroll_required' => $enroll,
         'session_version' => $version,
         'secret' => $secret,
-        'redirect' => is_string($pending['redirect'] ?? null) ? $pending['redirect'] : '../index.php',
         'expires' => $expires,
     ];
 }
@@ -132,22 +132,6 @@ function auth_complete_pending_mfa(mysqli $db, bool $justEnrolled = false): bool
     }
 
     auth_login_user($user);
-    $_SESSION['redirect_after_login'] = $pending['redirect'];
 
     return true;
-}
-
-/**
- * Safe post-login destination (internal relative path only).
- */
-function auth_safe_redirect(?string $redirect): string
-{
-    if (!is_string($redirect) || $redirect === '') {
-        return '../index.php';
-    }
-    if (preg_match('#^(?:[a-z][a-z0-9+.-]*:|//)#i', $redirect) === 1) {
-        return '../index.php';
-    }
-
-    return $redirect;
 }

@@ -16,10 +16,13 @@ function expect_enumeration(bool $condition, string $message, array &$failures):
 $login = file_get_contents($root . '/src/auth/login.php');
 expect_enumeration(
     is_string($login)
-        && str_contains($login, "password_hash('opng-timing-equalizer', PASSWORD_DEFAULT)")
-        && str_contains($login, '$user[\'password_hash\'] ?? ')
-        && str_contains($login, 'password_verify($password, $password_hash)'),
-    'login spends comparable bcrypt work when the account does not exist',
+        && preg_match(
+            '/if \(\$user === null\) \{\s+password_hash\(\$password, PASSWORD_DEFAULT\);\s+'
+                . '\} elseif \(password_verify\(\$password, \$user\[\'password_hash\'\]\)\) \{/',
+            $login
+        ) === 1
+        && substr_count($login, 'password_verify(') === 1,
+    'login does one password hash for unknown accounts and one check for known ones',
     $failures
 );
 
@@ -67,11 +70,10 @@ foreach ($catalogs as $language) {
     );
 }
 
-$default_info = password_get_info(password_hash('timing-probe', PASSWORD_DEFAULT));
-$dummy_info = password_get_info(password_hash('opng-timing-equalizer', PASSWORD_DEFAULT));
+$mail = is_string($request_reset) ? strpos($request_reset, 'opng_mail_send(') : false;
 expect_enumeration(
-    ($default_info['algoName'] ?? null) === ($dummy_info['algoName'] ?? null),
-    'the timing equalizer uses the current default algorithm',
+    $mail !== false && strrpos(substr($request_reset, 0, $mail), 'opng_finish_response();') !== false,
+    'the reset message is sent after the response, so waiting for the mail server reveals nothing',
     $failures
 );
 

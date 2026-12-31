@@ -8,6 +8,9 @@ declare(strict_types=1);
 
 require_once(__DIR__ . '/session.php');
 
+// ER_DUP_ENTRY: a unique index rejected the row.
+const OPNG_MYSQL_DUPLICATE_KEY = 1062;
+
 /**
  * Connection timeout in seconds (ROB-19).
  *

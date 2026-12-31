@@ -2,8 +2,10 @@
 
 require_once __DIR__ . '/../bootstrap.php';
 session_start_secured();
+require_once("../includes/admin_guard.php");
 require("../includes/ratelimit.php");
 require("../includes/password_validation.php");
+require_once("../includes/api_tokens.php");
 require_once("../includes/audit_log.php");
 if (!in_array($_SERVER["REQUEST_METHOD"], ["GET", "POST"], true)) {
     http_response_code(405);
@@ -11,10 +13,12 @@ if (!in_array($_SERVER["REQUEST_METHOD"], ["GET", "POST"], true)) {
     exit;
 }
 
-$user_id = http_positive_integer($_SESSION['user_id'] ?? null);
-if ($user_id === null) {
-    opng_error_redirect('error_permission', '../error.php');
+// Opening the connection revokes stale sessions before their id is read.
+$db = database_connect();
+if (!$db) {
+    opng_error_redirect('error_database_unavailable', '../error.php');
 }
+$user_id = require_authenticated_user();
 
 $form_error_key = '';
 $form_error_field = '';
@@ -27,115 +31,120 @@ if ($_SERVER["REQUEST_METHOD"] === "GET" && !empty($_SESSION['change_password_su
 }
 
 if ($_SERVER["REQUEST_METHOD"] === "POST") {
+    $current_password = http_string_parameter($_POST, 'current_password', 72, false);
+    $new_password = http_string_parameter($_POST, 'new_password', 72, false);
+    $confirm_password = http_string_parameter($_POST, 'confirm_password', 72, false);
+
     if (!csrf_valid($_POST['csrf_token'] ?? null)) {
         $form_error_key = 'error_csrf';
+    } elseif ($current_password === null) {
+        $form_error_key = 'password_policy';
+        $form_error_field = 'current_password';
+    } elseif ($new_password === null) {
+        $form_error_key = 'password_policy';
+        $form_error_field = 'new_password';
+    } elseif ($confirm_password === null) {
+        $form_error_key = 'password_policy';
+        $form_error_field = 'confirm_password';
+    } elseif (password_validation_error($new_password) !== null) {
+        $form_error_key = 'password_policy';
+        $form_error_field = 'new_password';
+    } elseif (!hash_equals($new_password, $confirm_password)) {
+        $form_error_key = 'password_mismatch';
+        $form_error_field = 'confirm_password';
     } else {
-        $current_password = http_string_parameter($_POST, 'current_password', 72, false);
-        $new_password = http_string_parameter($_POST, 'new_password', 72, false);
-        $confirm_password = http_string_parameter($_POST, 'confirm_password', 72, false);
+        $limit_result = rate_limit_hit(
+            $db,
+            'change_password',
+            rate_limit_client() . '|' . $user_id,
+            5,
+            600
+        );
 
-        if ($current_password === null) {
-            $form_error_key = 'password_policy';
-            $form_error_field = 'current_password';
-        } elseif ($new_password === null) {
-            $form_error_key = 'password_policy';
-            $form_error_field = 'new_password';
-        } elseif ($confirm_password === null) {
-            $form_error_key = 'password_policy';
-            $form_error_field = 'confirm_password';
-        } elseif (password_validation_error($new_password) !== null) {
-            $form_error_key = 'password_policy';
-            $form_error_field = 'new_password';
-        } elseif (!hash_equals($new_password, $confirm_password)) {
-            $form_error_key = 'password_mismatch';
-            $form_error_field = 'confirm_password';
+        if ($limit_result === RateLimitResult::Unavailable) {
+            $form_error_key = 'error_service_unavailable';
+        } elseif ($limit_result === RateLimitResult::Limited) {
+            $form_error_key = 'error_password_rate_limit';
         } else {
-            $db = database_connect();
-            if (!$db) {
-                $form_error_key = 'error_database_unavailable';
-            } else {
-                $limit_result = rate_limit_hit(
-                    $db,
-                    'change_password',
-                    client_ip() . '|' . $user_id,
-                    5,
-                    600
-                );
-
-                if ($limit_result === RateLimitResult::Unavailable) {
-                    $db->close();
-                    $form_error_key = 'error_service_unavailable';
-                } elseif ($limit_result === RateLimitResult::Limited) {
-                    $db->close();
-                    $form_error_key = 'error_password_rate_limit';
-                } else {
-                    $stmt = null;
-                    try {
-                        $stmt = $db->prepare("SELECT password_hash FROM users WHERE id = ?");
-                        $stmt->bind_param("i", $user_id);
-                        $stmt->execute();
-                        $result = $stmt->get_result();
-                        $account = $result ? $result->fetch_assoc() : null;
-                        if ($result instanceof mysqli_result) {
-                            $result->free();
-                        }
-                        $stmt->close();
-                        $stmt = null;
-
-                        if (!is_array($account) || !is_string($account['password_hash'] ?? null)) {
-                            $form_error_key = 'error_auth_unavailable';
-                        } elseif (!password_verify($current_password, $account['password_hash'])) {
-                            $form_error_key = 'password_incorrect';
-                            $form_error_field = 'current_password';
-                        } elseif (hash_equals($current_password, $new_password)) {
-                            $form_error_key = 'password_unchanged';
-                            $form_error_field = 'new_password';
-                        } else {
-                            $password_hash = password_hash($new_password, PASSWORD_DEFAULT);
-                            // Changing the password also invalidates any pending
-                            // reset token for the account.
-                            $stmt = $db->prepare(
-                                "UPDATE users
-                                 SET password_hash = ?, session_version = session_version + 1,
-                                     reset_token = NULL, reset_token_expires = NULL
-                                 WHERE id = ?"
-                            );
-                            $stmt->bind_param("si", $password_hash, $user_id);
-                            $stmt->execute();
-                            $updated = $stmt->affected_rows === 1;
-                            $stmt->close();
-                            $stmt = null;
-
-                            if (!$updated) {
-                                $form_error_key = 'error_database_operation';
-                            } else {
-                                // Keep this session valid while invalidating
-                                // every other session of the account.
-                                $_SESSION['session_version'] = (int) ($_SESSION['session_version'] ?? 0) + 1;
-                                session_regenerate_id(true);
-                                csrf_rotate();
-                                $_SESSION['change_password_success'] = true;
-                                audit_log_record($db, $user_id, 'auth.password_changed', '');
-                                $db->close();
-                                header('Location: change_password.php', true, 303);
-                                exit;
-                            }
-                        }
-                    } catch (mysqli_sql_exception $exception) {
-                        error_log("OPNG change_password.php: " . $exception->getMessage());
-                        if ($stmt instanceof mysqli_stmt) {
-                            $stmt->close();
-                        }
-                        $form_error_key = 'error_service_unavailable';
-                    }
-                    $db->close();
+            $stmt = null;
+            try {
+                $stmt = $db->prepare("SELECT password_hash FROM users WHERE id = ?");
+                $stmt->bind_param("i", $user_id);
+                $stmt->execute();
+                $result = $stmt->get_result();
+                $account = $result ? $result->fetch_assoc() : null;
+                if ($result instanceof mysqli_result) {
+                    $result->free();
                 }
+                $stmt->close();
+                $stmt = null;
+
+                if (!is_array($account) || !is_string($account['password_hash'] ?? null)) {
+                    $form_error_key = 'error_auth_unavailable';
+                } elseif (!password_verify($current_password, $account['password_hash'])) {
+                    $form_error_key = 'password_incorrect';
+                    $form_error_field = 'current_password';
+                } elseif (hash_equals($current_password, $new_password)) {
+                    $form_error_key = 'password_unchanged';
+                    $form_error_field = 'new_password';
+                } else {
+                    $password_hash = password_hash($new_password, PASSWORD_DEFAULT);
+                    $db->begin_transaction();
+                    // Changing the password also invalidates any pending reset
+                    // token for the account.
+                    $stmt = $db->prepare(
+                        "UPDATE users
+                         SET password_hash = ?, session_version = session_version + 1,
+                             reset_token = NULL, reset_token_expires = NULL
+                         WHERE id = ?"
+                    );
+                    $stmt->bind_param("si", $password_hash, $user_id);
+                    $stmt->execute();
+                    $updated = $stmt->affected_rows === 1;
+                    $stmt->close();
+                    $stmt = null;
+
+                    if (!$updated) {
+                        $db->rollback();
+                        $form_error_key = 'error_database_operation';
+                    } else {
+                        // API tokens keep working unless the account owner asks
+                        // to revoke them too (SEC-46).
+                        $revoked_tokens = ($_POST['revoke_tokens'] ?? null) === 'yes'
+                            ? api_token_revoke_all($db, $user_id)
+                            : 0;
+                        $db->commit();
+                        // Keep this session valid while invalidating every
+                        // other session of the account.
+                        $_SESSION['session_version'] = (int) ($_SESSION['session_version'] ?? 0) + 1;
+                        session_regenerate_id(true);
+                        csrf_rotate();
+                        $_SESSION['change_password_success'] = true;
+                        audit_log_record($db, $user_id, 'auth.password_changed', '');
+                        if ($revoked_tokens > 0) {
+                            audit_log_record($db, $user_id, 'api_token.revoke', 'all:' . $revoked_tokens);
+                        }
+                        $db->close();
+                        header('Location: change_password.php', true, 303);
+                        exit;
+                    }
+                }
+            } catch (mysqli_sql_exception | RuntimeException $exception) {
+                error_log("OPNG change_password.php: " . $exception->getMessage());
+                if ($stmt instanceof mysqli_stmt) {
+                    $stmt->close();
+                }
+                // Closing the connection rolls the transaction back.
+                $form_error_key = 'error_service_unavailable';
             }
         }
     }
 
     http_response_code(opng_error_status($form_error_key));
 }
+
+$has_tokens = api_token_count_active($db, $user_id) > 0;
+$db->close();
 
 $lang_attr = 'en';
 $page_title = 'Change password';
@@ -170,6 +179,14 @@ require(__DIR__ . '/../includes/layout_header.php');
                 <label for="confirm_password" data-i18n="confirm_password">Confirm new password:</label>
                 <input id="confirm_password" type="password" name="confirm_password" minlength="12" maxlength="72" autocomplete="new-password"<?php echo $form_error_field === 'confirm_password' ? ' aria-invalid="true" aria-describedby="form-error" autofocus' : ''; ?> required>
             </p>
+            <?php if ($has_tokens): ?>
+            <p>
+                <label class="confirm-check">
+                    <input type="checkbox" name="revoke_tokens" value="yes">
+                    <span data-i18n="password_revoke_tokens">Also revoke my API tokens. The programs that use them will lose access.</span>
+                </label>
+            </p>
+            <?php endif; ?>
             <button type="submit" data-i18n="change_password">Change Password</button>
         </form>
         <p><a href="../index.php" data-i18n="return">Return to Home</a></p>

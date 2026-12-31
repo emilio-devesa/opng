@@ -176,6 +176,53 @@ function api_token_revoke(mysqli $db, int $tokenId, ?int $ownerId = null): bool
 }
 
 /**
+ * Number of tokens of an account that still authenticate.
+ */
+function api_token_count_active(mysqli $db, int $userId): int
+{
+    $stmt = $db->prepare(
+        'SELECT COUNT(*) AS total FROM api_tokens
+         WHERE user_id = ? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > UTC_TIMESTAMP())'
+    );
+    if (!$stmt) {
+        return 0;
+    }
+    $stmt->bind_param('i', $userId);
+    $result = $stmt->execute() ? $stmt->get_result() : false;
+    $row = $result ? $result->fetch_assoc() : null;
+    if ($result instanceof mysqli_result) {
+        $result->free();
+    }
+    $stmt->close();
+
+    return is_array($row) ? (int) ($row['total'] ?? 0) : 0;
+}
+
+/**
+ * Revoke every token of an account. The caller owns the transaction.
+ *
+ * @return int number of revoked tokens
+ */
+function api_token_revoke_all(mysqli $db, int $userId): int
+{
+    $stmt = $db->prepare(
+        'UPDATE api_tokens SET revoked_at = NOW() WHERE user_id = ? AND revoked_at IS NULL'
+    );
+    if (!$stmt) {
+        throw new RuntimeException('Token revocation query could not be prepared.');
+    }
+    $stmt->bind_param('i', $userId);
+    if (!$stmt->execute()) {
+        $stmt->close();
+        throw new RuntimeException('Token revocation query failed.');
+    }
+    $revoked = max(0, $stmt->affected_rows);
+    $stmt->close();
+
+    return $revoked;
+}
+
+/**
  * Read the bearer token from the Authorization header.
  */
 function api_token_bearer_from_server(): ?string

@@ -99,6 +99,31 @@ function session_limit_from_env(string $name, int $default): int
 }
 
 /**
+ * Send the response now and keep working without the visitor.
+ *
+ * Only for responses without a body, such as redirects: outside PHP-FPM and
+ * LiteSpeed the browser stops waiting because the declared length is zero. The
+ * session is written first so that the next page does not wait for its lock.
+ */
+function opng_finish_response(): void
+{
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_write_close();
+    }
+
+    if (function_exists('fastcgi_finish_request')) {
+        fastcgi_finish_request();
+    } elseif (function_exists('litespeed_finish_request')) {
+        litespeed_finish_request();
+    } else {
+        ignore_user_abort(true);
+        header('Content-Length: 0');
+        header('Connection: close');
+        flush();
+    }
+}
+
+/**
  * Drop the authenticated identity while keeping the anonymous session (and its
  * CSRF token) usable. Called on timeout, version mismatch, or account removal.
  */

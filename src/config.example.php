@@ -44,6 +44,12 @@
  *                                 (default: 300 seconds).
  *     OPNG_BACKUP_MAX_BYTES       Maximum size of an admin backup
  *                                 (default: 512 MiB).
+ *     OPNG_MFA_KEY                Encrypts the two-factor secrets of the
+ *                                 administrators, who cannot sign in without
+ *                                 it: 32 random bytes encoded as base64
+ *                                 (`openssl rand -base64 32`). Keep a copy
+ *                                 outside the server; if it is lost, every
+ *                                 administrator has to enroll again.
  *     OPNG_HASH_KEY               Secret used to derive HMAC-SHA-256 audit and
  *                                 rate-limit identifiers. Use 32+ raw bytes or
  *                                 a base64 value that decodes to 32+ bytes
@@ -52,6 +58,9 @@
  *                                 SHA-256, which the doctor reports as a
  *                                 warning because IPs and emails are
  *                                 low-entropy values.
+ *
+ * On hosting that cannot define environment variables, set them in config.php
+ * with putenv(), as in the example at the end of this file.
  *
  * Production credentials must be unique: set a non-empty OPNG_DB_PASS (or
  * $mysql_password) and never reuse the local MAMP/development example values.
@@ -72,3 +81,5 @@ $mysql_server   = getenv('OPNG_DB_HOST') ?: 'localhost';
 $mysql_username = getenv('OPNG_DB_USER') ?: 'opng_runtime';
 $mysql_password = getenv('OPNG_DB_PASS') ?: '';
 $mysql_dbname   = getenv('OPNG_DB_NAME') ?: 'opng';
+
+// putenv('OPNG_MFA_KEY=replace-with-the-output-of-openssl-rand-base64-32');

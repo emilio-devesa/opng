@@ -5,6 +5,7 @@ session_start_secured();
 require("../includes/password_validation.php");
 require_once("../includes/password_reset.php");
 require("../includes/ratelimit.php");
+require_once("../includes/api_tokens.php");
 require_once("../includes/audit_log.php");
 if (!in_array($_SERVER["REQUEST_METHOD"], ["GET", "POST"], true)) {
     http_response_code(405);
@@ -114,7 +115,7 @@ if ($_SERVER["REQUEST_METHOD"] === "GET" && !empty($_SESSION['reset_password_suc
                     // Bound the endpoint before any cryptographic work. The
                     // session cookie can be dropped, so the persistent
                     // per-IP counter is the effective limit.
-                    $limit_result = rate_limit_hit($db, 'reset_password', client_ip(), 5, 3600);
+                    $limit_result = rate_limit_hit($db, 'reset_password', rate_limit_client(), 5, 3600);
                     if ($limit_result === RateLimitResult::Unavailable) {
                         $error_message = "The password reset service is temporarily unavailable.";
                     } elseif ($limit_result === RateLimitResult::Limited) {
@@ -141,6 +142,7 @@ if ($_SERVER["REQUEST_METHOD"] === "GET" && !empty($_SESSION['reset_password_suc
                             $error_message = "Invalid or expired reset link.";
                         } else {
                             $password_hash = password_hash($password, PASSWORD_DEFAULT);
+                            $db->begin_transaction();
                             // The conditional update consumes the token exactly once, including concurrent submissions.
                             $stmt = $db->prepare(
                                 "UPDATE users
@@ -150,21 +152,30 @@ if ($_SERVER["REQUEST_METHOD"] === "GET" && !empty($_SESSION['reset_password_suc
                             );
                             $stmt->bind_param("ss", $password_hash, $token_hash);
                             $stmt->execute();
-                            if ($stmt->affected_rows === 1) {
-                                $reset_completed = true;
+                            $reset_completed = $stmt->affected_rows === 1;
+                            $stmt->close();
+                            $stmt = null;
+                            // Whoever knew the old password may have created
+                            // tokens with it (SEC-46).
+                            $revoked_tokens = $reset_completed ? api_token_revoke_all($db, $reset_user_id) : 0;
+                            $db->commit();
+                            if ($reset_completed) {
                                 audit_log_record($db, $reset_user_id, 'auth.reset_completed', '');
+                                if ($revoked_tokens > 0) {
+                                    audit_log_record($db, $reset_user_id, 'api_token.revoke', 'all:' . $revoked_tokens);
+                                }
                             } else {
                                 $error_message = "Invalid or expired reset link.";
                             }
-                            $stmt->close();
-                            $stmt = null;
                         }
                     }
-                } catch (mysqli_sql_exception $exception) {
+                } catch (mysqli_sql_exception | RuntimeException $exception) {
                     error_log("OPNG reset_password.php: " . $exception->getMessage());
                     if ($stmt instanceof mysqli_stmt) {
                         $stmt->close();
                     }
+                    // Closing the connection rolls the transaction back.
+                    $reset_completed = false;
                     $error_message = "The password reset service is temporarily unavailable.";
                 }
                 $db->close();

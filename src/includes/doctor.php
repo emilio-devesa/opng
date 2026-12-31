@@ -101,6 +101,9 @@ function opng_doctor_https_state(?string $public_url): ?bool
  *   https             ?bool    TLS state, or null when unknown
  *   public_url        ?string  canonical public URL (defaults to OPNG_PUBLIC_URL)
  *   reset_available   bool     whether recovery mail can be delivered
+ *   mfa_key           ?string  raw OPNG_MFA_KEY value (never printed)
+ *   admins            int      administrator accounts
+ *   mfa_active_admins int      administrators with MFA enabled
  *   trash_overdue     ?int     trashed threads well past their retention
  *   strict            bool     whether warnings should be treated as failures
  *
@@ -330,13 +333,14 @@ function opng_doctor_checks(array $context): array
         $results[] = opng_doctor_result('mail_transport', 'Mail transport', OPNG_DOCTOR_OK, $mail_detail);
     }
 
-    // MFA (10.2): an active enrollment without the encryption key must fail
-    // closed. The count is supplied by the caller because the doctor does not
-    // open its own database connection.
+    // MFA (10.2): administrators need the encryption key to sign in. The
+    // counts are supplied by the caller because the doctor does not open its
+    // own database connection.
+    $admins = (int) ($context['admins'] ?? 0);
     $mfa_active = (int) ($context['mfa_active_admins'] ?? 0);
-    $mfa_key = mfa_key();
-    $mfa_env = getenv('OPNG_MFA_KEY');
-    $mfa_key_present = is_string($mfa_env) && trim($mfa_env) !== '';
+    $mfa_key_raw = array_key_exists('mfa_key', $context) ? $context['mfa_key'] : getenv('OPNG_MFA_KEY');
+    $mfa_key = mfa_decode_key($mfa_key_raw);
+    $mfa_key_present = is_string($mfa_key_raw) && trim($mfa_key_raw) !== '';
     if ($mfa_key_present && $mfa_key === null) {
         $results[] = opng_doctor_result(
             'mfa_key',
@@ -355,15 +359,17 @@ function opng_doctor_checks(array $context): array
         $results[] = opng_doctor_result(
             'mfa_key',
             'MFA encryption key',
-            OPNG_DOCTOR_OK,
-            'MFA is not configured; set OPNG_MFA_KEY to let administrators enroll.'
+            $admins > 0 ? OPNG_DOCTOR_FAIL : OPNG_DOCTOR_WARN,
+            $admins > 0
+                ? 'OPNG_MFA_KEY is missing: the first administrator cannot sign in and any other signs in without a second factor. Set it to 32 random bytes encoded as base64.'
+                : 'OPNG_MFA_KEY is not set; set it to 32 random bytes encoded as base64 before the first administrator signs in.'
         );
     } else {
         $results[] = opng_doctor_result(
             'mfa_key',
             'MFA encryption key',
             OPNG_DOCTOR_OK,
-            $mfa_active . ' administrator(s) currently have MFA enabled.'
+            $mfa_active . ' of ' . $admins . ' administrator(s) have MFA enabled; the others must enable it when they sign in.'
         );
     }
 

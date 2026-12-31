@@ -45,6 +45,9 @@ $base = [
     'hash_key' => base64_encode(str_repeat('h', 32)),
     'public_url' => 'https://paste.example.com',
     'reset_available' => false,
+    'mfa_key' => base64_encode(str_repeat('m', 32)),
+    'admins' => 2,
+    'mfa_active_admins' => 1,
     'trash_overdue' => 0,
     'strict' => false,
 ];
@@ -144,6 +147,21 @@ $cases = [
         array_replace($base, ['public_url' => null, 'reset_available' => false]),
         'public_url',
         OPNG_DOCTOR_SKIP,
+    ],
+    'a missing MFA key fails when administrators need it' => [
+        array_replace($base, ['mfa_key' => null, 'mfa_active_admins' => 0]),
+        'mfa_key',
+        OPNG_DOCTOR_FAIL,
+    ],
+    'a missing MFA key is a warning before there are administrators' => [
+        array_replace($base, ['mfa_key' => '', 'admins' => 0, 'mfa_active_admins' => 0]),
+        'mfa_key',
+        OPNG_DOCTOR_WARN,
+    ],
+    'an invalid MFA key fails' => [
+        array_replace($base, ['mfa_key' => 'too-short']),
+        'mfa_key',
+        OPNG_DOCTOR_FAIL,
     ],
     'trashed threads past their retention are a warning' => [
         array_replace($base, ['trash_overdue' => 3]),

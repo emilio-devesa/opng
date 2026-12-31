@@ -18,6 +18,7 @@ if (!in_array($_SERVER["REQUEST_METHOD"], ["GET", "POST"], true)) {
 
 $message = "";
 $reset_link = null;
+$pending_mail = null;
 $response_status = 200;
 $simulation_enabled = password_reset_simulation_enabled();
 $reset_available = password_reset_available();
@@ -43,30 +44,22 @@ if (!$reset_available) {
             if (!$db) {
                 $message = "The password reset service is temporarily unavailable.";
             } else {
-                $ip = client_ip();
-                $ip_result = rate_limit_hit($db, 'reset_ip', $ip, 5, 3600);
-                $account_result = rate_limit_hit(
-                    $db,
-                    'reset_account',
-                    strtolower($email),
-                    5,
-                    3600
-                );
+                // The address budget is recorded before the CAPTCHA, so a wrong
+                // answer consumes it (SEC-19). The account budget is recorded
+                // after a solved CAPTCHA: otherwise anybody could block the
+                // recovery of somebody else's account for free (SEC-39).
+                $limit = rate_limit_hit($db, 'reset_ip', rate_limit_client(), 5, 3600);
+                $captcha_ok = $limit === RateLimitResult::Allowed && captcha_validate($captcha_answer);
+                if ($captcha_ok) {
+                    $limit = rate_limit_hit($db, 'reset_account', strtolower($email), 5, 3600);
+                }
 
-                if (
-                    $ip_result === RateLimitResult::Unavailable
-                    || $account_result === RateLimitResult::Unavailable
-                ) {
+                if ($limit === RateLimitResult::Unavailable) {
                     $message = $service_unavailable_message;
                     $response_status = 503;
-                } elseif (
-                    $ip_result === RateLimitResult::Limited
-                    || $account_result === RateLimitResult::Limited
-                ) {
+                } elseif ($limit === RateLimitResult::Limited) {
                     $message = "If an account exists for this address, a reset link has been sent.";
-                } elseif (!captcha_validate($captcha_answer)) {
-                    // Both rate limits are recorded before the CAPTCHA, so a
-                    // wrong answer consumes the request budget (SEC-19).
+                } elseif (!$captcha_ok) {
                     $message = "Incorrect CAPTCHA. Please try again.";
                 } else {
                     audit_log_record($db, null, 'auth.reset_requested', audit_log_email_target($email));
@@ -108,22 +101,13 @@ if (!$reset_available) {
                                         error_log('OPNG request_reset.php: OPNG_PUBLIC_URL is missing or invalid');
                                         $message = "The password reset service is temporarily unavailable.";
                                     } else {
-                                        $mail = opng_mail_password_reset_message(
-                                            $link,
-                                            opng_current_locale()
-                                        );
-                                        $delivered = opng_mail_send(
-                                            (string) ($user['email'] ?? $email),
-                                            $mail['subject'],
-                                            $mail['text'],
-                                            $mail['html']
-                                        );
-                                        audit_log_record(
-                                            $db,
-                                            null,
-                                            $delivered ? 'auth.reset_delivered' : 'auth.reset_delivery_failed',
-                                            audit_log_email_target((string) ($user['email'] ?? $email))
-                                        );
+                                        $pending_mail = [
+                                            'to' => (string) ($user['email'] ?? $email),
+                                            'message' => opng_mail_password_reset_message(
+                                                $link,
+                                                opng_current_locale()
+                                            ),
+                                        ];
                                     }
                                 }
                             }
@@ -166,6 +150,27 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         'email' => $posted_email,
     ];
     header("Location: request_reset.php", true, 303);
+    if ($pending_mail !== null) {
+        // Answer first. Waiting for the mail server only when the account
+        // exists would reveal it to anybody with a clock (SEC-38).
+        opng_finish_response();
+        $delivered = opng_mail_send(
+            $pending_mail['to'],
+            $pending_mail['message']['subject'],
+            $pending_mail['message']['text'],
+            $pending_mail['message']['html']
+        );
+        $db = database_connect();
+        if ($db) {
+            audit_log_record(
+                $db,
+                null,
+                $delivered ? 'auth.reset_delivered' : 'auth.reset_delivery_failed',
+                audit_log_email_target($pending_mail['to'])
+            );
+            $db->close();
+        }
+    }
     exit;
 }
 

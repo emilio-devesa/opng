@@ -196,7 +196,7 @@ foreach (['submit.php', 'auth/register.php', 'auth/login.php', 'auth/request_res
     );
 }
 
-// SEC-19: the rate limit is recorded before the CAPTCHA in both guest flows.
+// SEC-19: the address limit is recorded before the CAPTCHA in both guest flows.
 $submit = file_get_contents($root . '/src/submit.php');
 expect(
     is_string($submit)
@@ -213,8 +213,8 @@ expect(
 );
 expect(
     is_string($request_reset)
-        && strpos($request_reset, "rate_limit_hit(\$db, 'reset_account'") < strpos($request_reset, 'captcha_validate('),
-    'password-reset requests record the account limit before the CAPTCHA',
+        && strpos($request_reset, "rate_limit_hit(\$db, 'reset_account'") > strpos($request_reset, 'captcha_validate('),
+    'password-reset requests spend the account limit only after a solved CAPTCHA (SEC-39)',
     $failures
 );
 
