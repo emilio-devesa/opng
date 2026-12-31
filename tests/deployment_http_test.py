@@ -96,16 +96,17 @@ def profiles():
 def exercise(evidence):
     suffix = secrets.token_hex(8)
     user = "http_" + suffix
-    token = "opng_" + secrets.token_hex(32)
     digest = lambda s: hashlib.sha256(s.encode()).hexdigest()
-    markers = [token]
+    markers = []
     failures = []
     sql(f"INSERT INTO users(username,email,password_hash) VALUES ('{user}','{user}@example.test','fixture')")
     uid = int(sql(f"SELECT id FROM users WHERE username='{user}'"))
     try:
-        sql(f"INSERT INTO api_tokens(user_id,token_hash) VALUES ({uid},'{digest(token)}');"
-            f"INSERT INTO entries(id,topic,language,text,user_id) VALUES ('{suffix}','{suffix}','text','fixture',{uid})")
+        sql(f"INSERT INTO entries(id,topic,language,text,user_id) VALUES ('{suffix}','{suffix}','text','fixture',{uid})")
         for port in (APACHE, NGINX, CONTAINER):
+            token = "opng_" + secrets.token_hex(32)
+            markers.append(token)
+            sql(f"INSERT INTO api_tokens(user_id,token_hash) VALUES ({uid},'{digest(token)}')")
             bearer = {"Authorization": "Bearer " + token}
             for route, headers, expected in [
                 ("entries", {}, 401), ("entries?topic=" + suffix, bearer, 200),
@@ -125,7 +126,7 @@ def exercise(evidence):
 
             marker = secrets.token_hex(32)
             markers.append(marker)
-            sql(f"UPDATE users SET reset_token='{digest(marker)}', reset_token_expires=NOW()+INTERVAL 1 HOUR WHERE id={uid}")
+            sql(f"UPDATE users SET reset_token='{digest(marker)}', reset_token_expires=UTC_TIMESTAMP()+INTERVAL 1 HOUR WHERE id={uid}")
             path = "/auth/reset_password.php"
             status, h, _ = request(port, path + "?token=" + marker)
             assert status == 303 and h["Location"] == "reset_password.php", (port, status)
@@ -145,6 +146,9 @@ def exercise(evidence):
             status, _, _ = request(port, path, headers, urllib.parse.urlencode(
                 {"csrf_token": csrf, "password": secrets.token_hex(20)}))
             assert status == 303 and sql(f"SELECT reset_token IS NULL FROM users WHERE id={uid}") == "1"
+            # A new password also revokes the API tokens of the account.
+            status, _, _ = request(port, "/api/v1/entries", bearer)
+            assert status == 401, (port, "the token survived the reset", status)
         audit = sql(f"SELECT action,target FROM audit_log WHERE actor_id={uid}")
         assert audit.count("auth.reset_completed") == 3 and not any(m in audit for m in markers)
         supervisor("stop")
