@@ -161,8 +161,9 @@ expect_release(
     && str_contains($release_workflow, "'v*'")
     && str_contains($release_workflow, 'tools/build_release.sh')
     && str_contains($release_workflow, 'SHA256SUMS')
-    && str_contains($release_workflow, 'softprops/action-gh-release')
-    && str_contains($release_workflow, 'mysql:8.0')
+    && str_contains($release_workflow, 'gh release create')
+    && str_contains($release_workflow, 'mysql:8.4')
+    && str_contains($release_workflow, 'OPNG_DB_USER: opng_runtime')
     && str_contains($release_workflow, 'tools/create_admin.php')
     && str_contains($release_workflow, 'healthz.php')
     && str_contains($release_workflow, "find /tmp/opng-smoke -mindepth 1 -maxdepth 1 -type d -name 'opng-*'")
@@ -190,7 +191,63 @@ expect_release(
     $failures
 );
 
+// CI-03: one pipeline publishes, and only after every other job has passed.
+$workflow_job = static function (string $workflow, string $job): string {
+    $found = preg_match('/^  ' . preg_quote($job, '/') . ':\n(?:(?:    .*)?\n)+/m', $workflow, $match);
+
+    return $found === 1 ? $match[0] : '';
+};
 $container_workflow = file_get_contents($root . '/.github/workflows/container.yml');
+$publish_job = is_string($release_workflow) ? $workflow_job($release_workflow, 'publish') : '';
+expect_release(
+    is_string($release_workflow)
+    && is_string($container_workflow)
+    && str_contains($workflow_job($release_workflow, 'ci'), 'needs: version')
+    && str_contains($workflow_job($release_workflow, 'classic'), 'needs: ci')
+    && str_contains($workflow_job($release_workflow, 'container'), 'needs: classic')
+    && str_contains($workflow_job($release_workflow, 'container'), 'uses: ./.github/workflows/container.yml')
+    && str_contains($publish_job, 'needs: [classic, container]')
+    && preg_match('/^on:\n  workflow_call:\n\n/m', $container_workflow) === 1,
+    'the image and the GitHub Release wait for the tests and for each other',
+    $failures
+);
+expect_release(
+    str_contains($publish_job, ':latest')
+    && str_contains($publish_job, "steps.newest.outputs.value == 'true'")
+    && is_string($container_workflow)
+    && str_contains($container_workflow, 'flavor: latest=false')
+    && !str_contains($container_workflow, 'value=latest'),
+    'only the publish job moves latest, and never backwards',
+    $failures
+);
+
+// CI-05: a tag of a third-party action can be moved; a commit cannot.
+$unpinned = [];
+foreach (glob($root . '/.github/workflows/*.yml') ?: [] as $workflow_path) {
+    $workflow_source = (string) file_get_contents($workflow_path);
+    preg_match_all('/uses:\s*(\S+)/', $workflow_source, $uses);
+    foreach ($uses[1] as $reference) {
+        if (!str_starts_with($reference, './') && preg_match('/@[0-9a-f]{40}$/', $reference) !== 1) {
+            $unpinned[] = basename($workflow_path) . ' ' . $reference;
+        }
+    }
+}
+expect_release(
+    $unpinned === [],
+    'every external action is pinned to a commit' . ($unpinned === [] ? '' : ': ' . implode(', ', $unpinned)),
+    $failures
+);
+expect_release(
+    is_string($release_workflow)
+    && preg_match('/^permissions:\n  contents: read\n\n/m', $release_workflow) === 1
+    && is_string($ci_tests_workflow)
+    && !str_contains($ci_tests_workflow, ': write')
+    && is_string($ci_workflow)
+    && !str_contains($ci_workflow, ': write'),
+    'only the publishing jobs receive write permissions',
+    $failures
+);
+
 expect_release(
     is_string($container_workflow)
     && str_contains($container_workflow, 'linux/arm64')
