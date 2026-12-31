@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Open Pastebin NG - container entrypoint (F3).
 #
 # Prepares the tmpfs paths required by --read-only, waits for MariaDB, checks runtime grants,

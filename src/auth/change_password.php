@@ -1,5 +1,7 @@
 <?php
 
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 require_once __DIR__ . '/../bootstrap.php';
 session_start_secured();
 require_once("../includes/admin_guard.php");

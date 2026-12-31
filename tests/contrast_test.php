@@ -1,5 +1,7 @@
 <?php
 
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 /**
  * WCAG 2.x contrast regression test.
  *

@@ -5,7 +5,7 @@ name: Release
 # Release with every file. Nothing is announced when a step fails.
 #
 # To rebuild a published version, run this workflow from its tag, for example
-# `gh workflow run release.yml --ref v1.5.0`. Never move a published tag.
+# `gh workflow run release.yml --ref v1.5.1`. Never move a published tag.
 
 on:
   push:

@@ -1,5 +1,7 @@
 <?php
 
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 require_once __DIR__ . '/../bootstrap.php';
 // auth/captcha.php
 // Local CAPTCHA generated with GD (S7).

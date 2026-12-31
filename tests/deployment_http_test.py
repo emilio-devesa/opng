@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Run inside a disposable OPNG container with the three web profiles and MariaDB.
 
 See docs/DEPLOYMENT-HTTP-TEST.md. No real accounts or email delivery are used.

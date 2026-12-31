@@ -1,4 +1,7 @@
 <?php
+
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 /**
  * Purge the threads past their retention period (10.3).
  *

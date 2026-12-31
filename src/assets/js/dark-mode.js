@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Dark mode.
 // Runs right after the header, before the rest of the page is painted. Wrapped
 // in an IIFE because classic scripts share the global scope.

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Opt-in HTTP regressions using two PHP workers and an isolated fixture database."""
 
 import base64

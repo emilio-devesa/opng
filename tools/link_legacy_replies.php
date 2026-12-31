@@ -1,4 +1,7 @@
 <?php
+
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 /**
  * Link legacy "RE: " pastes to their parent as real thread replies (F1).
  *

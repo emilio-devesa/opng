@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Virtualized line-number gutter for very large pastes (10.8).
 //
 // The server renders a single <pre> with one number per line, which is already

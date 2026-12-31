@@ -1,5 +1,7 @@
 <?php
 
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 require_once __DIR__ . '/bootstrap.php';
 // healthz.php
 // Cheap, unauthenticated health check for the container and monitoring (ROB-06).

@@ -1,6 +1,14 @@
 # Open Pastebin NG - Changelog
 ============================
 
+## Version 1.5.1 (2026-12-31)
+
+This version completes the license notices. The application works like 1.5.0 and the database does not change.
+
+- **DOC-07:** `NOTICE` names the copyright holders (Ville Särkkälä, Joshua Thomas and Emilio Devesa), the origin of the project and the bundled libraries with their source code. The notices of the first versions had been missing since 0.3.1. Every code file names its license, `GPL-2.0-or-later`, and a test checks it.
+- **DOC-08:** the README credits Joshua Thomas, and `CONTRIBUTING.md` says under which license contributions are accepted.
+- **OPS-09:** the container image and the classic packages include `LICENSE` and `NOTICE`; the image had neither. `docs/APPLE-CONTAINER.md` explains how to list the programs of the image with their licenses, and where their source code is.
+
 ## Version 1.5.0 (2026-12-31)
 
 ### Supported platform

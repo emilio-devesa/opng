@@ -1,5 +1,7 @@
 <?php
 
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 require_once __DIR__ . '/../bootstrap.php';
 // Empty pastes. Refactor: centralized session/CSRF.
 session_start_secured();
