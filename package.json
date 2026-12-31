@@ -7,8 +7,8 @@
     "a11y": "node tools/a11y_check.mjs"
   },
   "devDependencies": {
-    "@axe-core/playwright": "^4.10.2",
-    "html-validate": "^11.21.1",
-    "playwright": "^1.55.0"
+    "@axe-core/playwright": "^4.14.1",
+    "html-validate": "^11.30.0",
+    "playwright": "^1.66.1"
   }
 }
