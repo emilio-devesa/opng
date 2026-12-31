@@ -1,5 +1,7 @@
 <?php
 
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 require __DIR__ . '/../src/includes/error_messages.php';
 
 function assert_true(bool $condition, string $message): void

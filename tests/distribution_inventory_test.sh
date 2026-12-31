@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Regression: a same-version checkout with changed/missing code is not a match.
 set -eu
 set -o pipefail

@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Opt-in, disposable test of the container image and of every web server profile.
 # Uses Apple Container, or Docker when it is not installed. Publishes no port.
 set -eu
@@ -45,7 +46,7 @@ if [ -z "$base" ]; then
     # From a private copy, like a clone made with umask 077: the image must not
     # depend on the permissions of the checkout (OPS-08).
     mkdir "$d/context"
-    cp -R .containerignore .dockerignore database deploy src tools "$d/context"
+    cp -R .containerignore .dockerignore LICENSE NOTICE database deploy src tools "$d/context"
     "$engine" build -t "$base" -f "$d/context/deploy/apple-container/Containerfile" "$d/context" > "$d/build.log" 2>&1 &
     build=$!
 fi

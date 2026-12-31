@@ -1,5 +1,7 @@
 <?php
 
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 declare(strict_types=1);
 
 function password_validation_error(string $password): ?string

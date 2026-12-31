@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Rendered HTML validation and axe accessibility checks (HYG-02).
 //
 // CI starts a PHP server against a seeded MySQL/MariaDB database, then runs

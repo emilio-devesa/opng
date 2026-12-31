@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Contextual help for a field: hover/focus shows it on desktop, and a click
 // or tap opens and closes it. Only one can be open at a time, and Escape
 // returns focus to the button, matching the search help.

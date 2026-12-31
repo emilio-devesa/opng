@@ -1,5 +1,7 @@
 <?php
 
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 /**
  * Keyed hashing contracts (SEC-21).
  *

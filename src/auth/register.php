@@ -1,5 +1,7 @@
 <?php
 
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 require_once __DIR__ . '/../bootstrap.php';
 session_start_secured();
 require("../includes/ratelimit.php");
@@ -78,7 +80,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                         // Spend the same bcrypt work as the successful path
                         // so duplicated-email responses do not become a
                         // timing oracle. The visible message is generic.
-                        password_hash($password, PASSWORD_DEFAULT);
+                        $discarded_hash = password_hash($password, PASSWORD_DEFAULT);
                         $db->close();
                         $form_error_key = 'error_email_registered';
                         $form_error_field = 'email';

@@ -1,5 +1,7 @@
 <?php
 
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 require_once __DIR__ . '/bootstrap.php';
 // Listing with cursor pagination and FULLTEXT topic search.
 session_resume_secured();

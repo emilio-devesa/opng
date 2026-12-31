@@ -1,4 +1,7 @@
 <?php
+
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 /**
  * Apple Container contracts (F3).
  *
@@ -44,12 +47,13 @@ foreach ([
     'stop.sh',
     'backup.sh',
     'restore.sh',
+    'sources.sh',
     'opng.env.example',
 ] as $file) {
     expect_container(is_file($container . '/' . $file), "deploy/apple-container/{$file} exists", $failures);
 }
 
-foreach (['entrypoint.sh', 'healthcheck.sh', 'start.sh', 'stop.sh', 'backup.sh', 'restore.sh'] as $script) {
+foreach (['entrypoint.sh', 'healthcheck.sh', 'start.sh', 'stop.sh', 'backup.sh', 'restore.sh', 'sources.sh'] as $script) {
     expect_container(
         is_executable($container . '/' . $script),
         "deploy/apple-container/{$script} is executable",
@@ -75,6 +79,7 @@ foreach ([
     'chown root:www-data /var/www/opng/src/config.php',
     'chmod 0640 /var/www/opng/src/config.php',
     '/var/lib/nginx/logs',
+    'COPY LICENSE NOTICE /var/www/opng/',
     'USER www-data',
     'EXPOSE 8080',
     'HEALTHCHECK',
@@ -332,11 +337,12 @@ expect_container(
     str_contains($container_workflow, 'linux/arm64')
     && str_contains($container_workflow, 'linux/amd64')
     && str_contains($container_workflow, 'deploy/apple-container/Containerfile')
+    && str_contains($container_workflow, 'org.opencontainers.image.licenses=GPL-2.0-or-later')
     && str_contains($container_workflow, 'sbom: true')
     && str_contains($container_workflow, 'provenance: true')
     && str_contains($container_workflow, 'type=oci')
     && str_contains($container_workflow, 'type=docker'),
-    'the container workflow publishes multi-arch images with SBOM and provenance plus portable archives',
+    'the container workflow publishes multi-arch images with their license, SBOM and provenance plus portable archives',
     $failures
 );
 
@@ -351,7 +357,7 @@ expect_container(
 
 $sh = shell_exec('command -v sh 2>/dev/null');
 if (is_string($sh) && trim($sh) !== '') {
-    foreach (['entrypoint.sh', 'healthcheck.sh', 'start.sh', 'stop.sh', 'backup.sh', 'restore.sh'] as $script) {
+    foreach (['entrypoint.sh', 'healthcheck.sh', 'start.sh', 'stop.sh', 'backup.sh', 'restore.sh', 'sources.sh'] as $script) {
         $output = [];
         $exit_code = 0;
         exec(

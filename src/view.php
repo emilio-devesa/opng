@@ -1,5 +1,7 @@
 <?php
 
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 require_once __DIR__ . '/bootstrap.php';
 // Paste view.
 //   - "Edit" (real UPDATE): only visible to the author or an admin → update.php (U1)

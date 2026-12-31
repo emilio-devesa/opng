@@ -1,5 +1,7 @@
 <?php
 
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 if (getenv('OPNG_TEST_ALLOW_CONNECTION_PROBE') !== '1') {
     throw new RuntimeException('Run this connection probe only in the isolated CI environment.');
 }

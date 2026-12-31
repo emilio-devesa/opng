@@ -1,5 +1,7 @@
 <?php
 
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 $root = dirname(__DIR__);
 $failures = [];
 
@@ -17,7 +19,7 @@ $login = file_get_contents($root . '/src/auth/login.php');
 expect_enumeration(
     is_string($login)
         && preg_match(
-            '/if \(\$user === null\) \{\s+password_hash\(\$password, PASSWORD_DEFAULT\);\s+'
+            '/if \(\$user === null\) \{\s+\$discarded_hash = password_hash\(\$password, PASSWORD_DEFAULT\);\s+'
                 . '\} elseif \(password_verify\(\$password, \$user\[\'password_hash\'\]\)\) \{/',
             $login
         ) === 1

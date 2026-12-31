@@ -1,4 +1,7 @@
 <?php
+
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 /**
  * Classic release contracts (F2).
  *
@@ -38,6 +41,7 @@ foreach ([
     '.github/workflows/ci-tests.yml',
     '.github/workflows/release.yml',
     '.github/workflows/container.yml',
+    '.github/workflows/sources.yml',
 ] as $relative) {
     expect_release(
         is_file($root . '/' . $relative),
@@ -344,9 +348,22 @@ expect_release(
     && str_contains($workflow_job($release_workflow, 'classic'), 'needs: ci')
     && str_contains($workflow_job($release_workflow, 'container'), 'needs: classic')
     && str_contains($workflow_job($release_workflow, 'container'), 'uses: ./.github/workflows/container.yml')
-    && str_contains($publish_job, 'needs: [classic, container]')
+    && str_contains($publish_job, 'needs: [classic, container, sources]')
     && preg_match('/^on:\n  workflow_call:\n\n/m', $container_workflow) === 1,
     'the image and the GitHub Release wait for the tests and for each other',
+    $failures
+);
+// OPS-10: the source code of the GPL programs is published with the image.
+$sources_workflow = (string) file_get_contents($root . '/.github/workflows/sources.yml');
+expect_release(
+    is_string($release_workflow)
+    && str_contains($workflow_job($release_workflow, 'sources'), 'needs: [version, container]')
+    && str_contains($workflow_job($release_workflow, 'sources'), 'uses: ./.github/workflows/sources.yml')
+    && str_contains($publish_job, 'SHA256SUMS-sources')
+    && str_contains($sources_workflow, 'sh deploy/apple-container/sources.sh')
+    && str_contains($sources_workflow, 'name: release-sources')
+    && !str_contains($sources_workflow, ': write'),
+    'every release includes the source code of the GPL programs of the image',
     $failures
 );
 expect_release(
@@ -358,6 +375,35 @@ expect_release(
     'only the publish job moves latest, and never backwards',
     $failures
 );
+
+// Every first-party code file names its license; NOTICE covers the rest (DOC-07).
+$without_license = [];
+foreach (['src', 'tools', 'tests', 'deploy', 'database'] as $directory) {
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator("{$root}/{$directory}", FilesystemIterator::SKIP_DOTS)) as $file) {
+        $path = substr($file->getPathname(), strlen($root) + 1);
+        if (
+            preg_match('/\.(?:php|m?js|css|sh|py|sql)$|Containerfile$/', $path) === 1
+            && !in_array($path, ['src/config.php'], true)
+            && !str_starts_with($path, 'src/assets/vendor/')
+            && !str_starts_with($path, 'database/migrations/')
+            && !str_contains((string) file_get_contents($file->getPathname(), false, null, 0, 200), 'SPDX-License-Identifier: GPL-2.0-or-later')
+        ) {
+            $without_license[] = $path;
+        }
+    }
+}
+expect_release($without_license === [], 'every code file names its license: ' . implode(', ', $without_license), $failures);
+$notice = (string) file_get_contents($root . '/NOTICE');
+$vendor_build = (string) file_get_contents($root . '/tools/build_vendor.sh');
+foreach (['highlight.js' => 'Highlight.js', 'qrcode-generator' => 'qrcode-generator'] as $package => $name) {
+    expect_release(
+        preg_match('/' . preg_quote($package, '/') . '@([\d.]+)/', $vendor_build, $bundled) === 1
+        && str_contains($notice, "{$name} {$bundled[1]}")
+        && str_contains($notice, "{$package}-{$bundled[1]}.tgz"),
+        "NOTICE names the bundled version of {$package} and its source",
+        $failures
+    );
+}
 
 // CI-05: a tag of a third-party action can be moved; a commit cannot.
 $unpinned = [];
@@ -538,7 +584,7 @@ expect_release(
     'the tarball contains the canonical schema',
     $failures
 );
-foreach (['README.md', 'CHANGELOG.md', 'LICENSE', 'SHA256SUMS', 'tools/install.php', 'docs/INSTALL-CLASSIC.md', 'deploy/apache/opng.conf', 'deploy/nginx/opng.conf'] as $required) {
+foreach (['README.md', 'CHANGELOG.md', 'LICENSE', 'NOTICE', 'SHA256SUMS', 'tools/install.php', 'docs/INSTALL-CLASSIC.md', 'deploy/apache/opng.conf', 'deploy/nginx/opng.conf'] as $required) {
     expect_release(
         is_string($zip_listing)
         && str_contains($zip_listing, 'opng-' . $version . '/' . $required),

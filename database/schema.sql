@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: GPL-2.0-or-later
 -- Open Pastebin NG canonical schema.
 --
 -- This file documents the expected end state. Fresh installations use
