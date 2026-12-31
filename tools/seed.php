@@ -6,12 +6,14 @@
  * pagination, search and role permissions.
  *
  * Usage (from the repository root):
- *   php tools/seed.php
+ *   php tools/seed.php [--force]
  *
  * - CLI only (not reachable over HTTP).
- * - Re-runnable: before inserting it deletes only its own data
- *   (entries with ids LIKE 'seed%' and @example.test users).
- * - The created users use the password: Password123!
+ * - Asks for interactive confirmation (type SEED) unless --force is used, and
+ *   stops if the database has any account that it did not create (SEC-44).
+ * - Re-runnable: it replaces only its own accounts and pastes.
+ * - The accounts share a random password, printed at the end. Automated checks
+ *   can set it with OPNG_SEED_PASSWORD.
  */
 
 if (PHP_SAPI !== 'cli') {
@@ -31,18 +33,8 @@ if ($db->connect_error) {
 db_configure_session($db);
 
 // ---------------------------------------------------------------------------
-// Clean up previous seed data (only entries prefixed seed / @example.test)
-// ---------------------------------------------------------------------------
-$db->query("DELETE FROM entries WHERE id LIKE 'seed%'");
-$db->query("DELETE FROM users WHERE email LIKE '%@example.test'");
-// The dashboard aggregates are cached; a reseed changes every count.
-$db->query("DELETE FROM admin_metrics_cache");
-
-// ---------------------------------------------------------------------------
 // Users
 // ---------------------------------------------------------------------------
-$password_hash = password_hash('Password123!', PASSWORD_DEFAULT);
-
 $users = [
     // username, email, role
     ['lucia_dev',   'lucia@example.test',    'user'],
@@ -56,6 +48,37 @@ $users = [
     ['root_ops',    'root@example.test',     'admin'],
     ['maria_admin', 'maria@example.test',    'admin'],
 ];
+
+$own_accounts = "email IN ('" . implode("', '", array_column($users, 1)) . "')";
+$other_accounts = (int) $db->query("SELECT COUNT(*) FROM users WHERE NOT {$own_accounts}")->fetch_row()[0];
+if ($other_accounts > 0) {
+    fwrite(
+        STDERR,
+        "ERROR: '{$mysql_dbname}' has {$other_accounts} account(s) that this tool did not create. "
+            . "Use a separate development database. Nothing was changed.\n"
+    );
+    exit(1);
+}
+if (!in_array('--force', array_slice($argv, 1), true)) {
+    echo "This adds sample pastes and accounts, two of them administrators, to '{$mysql_dbname}'.\n";
+    echo 'Type SEED to continue: ';
+    if (trim((string) fgets(STDIN)) !== 'SEED') {
+        fwrite(STDERR, "Cancelled. Nothing was changed.\n");
+        exit(1);
+    }
+}
+
+$password = getenv('OPNG_SEED_PASSWORD') ?: bin2hex(random_bytes(10));
+$password_hash = password_hash($password, PASSWORD_DEFAULT);
+
+// ---------------------------------------------------------------------------
+// Replace the previous sample data
+// ---------------------------------------------------------------------------
+$db->begin_transaction();
+$db->query("DELETE FROM users WHERE {$own_accounts}");
+$db->query("DELETE FROM entries WHERE id REGEXP '^seed[0-9]{4}$'");
+// The dashboard aggregates are cached; a reseed changes every count.
+$db->query("DELETE FROM admin_metrics_cache");
 
 $stmt = $db->prepare("INSERT INTO users (username, email, password_hash, role) VALUES (?, ?, ?, ?)");
 $user_ids = [];
@@ -659,6 +682,7 @@ foreach ($entries as $e) {
     $inserted++;
 }
 $stmt->close();
+$db->commit();
 
 // The seed inserts rows directly, bypassing submit.php, so rebuild every
 // denormalized counter (global bytes/entries and users.used_bytes) from the
@@ -681,7 +705,7 @@ echo "  Usuarios:      $total_users (admins: $admins)\n";
 echo "  Entradas:      $total_entries (insertadas ahora: $inserted)\n";
 echo "  Respuestas:    $total_replies\n";
 echo "  De invitados:  $total_guest\n";
-echo "  Contrasena de los usuarios seed: Password123!\n";
+echo "  Contrasena de los usuarios seed: {$password}\n";
 echo "  Emails: <usuario>@example.test (ej. lucia@example.test)\n";
 
 $db->close();

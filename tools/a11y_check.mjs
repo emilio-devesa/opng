@@ -19,7 +19,7 @@ const base = (process.env.OPNG_A11Y_BASE || "http://127.0.0.1:8080").replace(/\/
 // The first administrator (lowest id) is forced to enroll MFA on the next
 // login, so the seeded second administrator is used for the admin page.
 const email = process.env.OPNG_A11Y_EMAIL || "maria@example.test";
-const password = process.env.OPNG_A11Y_PASSWORD || "Password123!";
+const password = process.env.OPNG_A11Y_PASSWORD || process.env.OPNG_SEED_PASSWORD;
 
 const pages = [
     { name: "index", path: "/index.php" },

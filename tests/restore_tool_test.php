@@ -1,7 +1,8 @@
 <?php
 /**
- * End-to-end regression test for the backup, restore and migrate CLI tools
- * (SEC-42, SEC-43, ROB-25, ROB-28).
+ * End-to-end regression test for the CLI tools: backup, restore, migrate,
+ * install, seed and legacy replies (SEC-42, SEC-43, SEC-44, ROB-25, ROB-28,
+ * ROB-36, ROB-40).
  *
  * Runs the real tools from an isolated copy of the application, with the DML
  * runtime account and the separate migration account described in the
@@ -306,6 +307,85 @@ try {
         $result['code'] === 0,
         'tools/migrate.php runs with the migration account'
     );
+
+    // A legacy reply takes the access settings of the thread that it joins.
+    $admin->query(
+        "INSERT INTO entries (id, root_id, parent_id, depth, language, topic, text, date, visibility, expires_at, protection_hash)
+         VALUES ('root', 'root', NULL, 0, 'text', 'secret', '', '2026-01-01', 'private', '2036-01-01', 'hash'),
+                ('reply', 'reply', NULL, 0, 'text', 'RE: secret', '', '2026-01-02', 'public', NULL, NULL),
+                ('child', 'reply', 'reply', 1, 'text', 'RE: secret', '', '2026-01-03', 'public', NULL, NULL)"
+    );
+    $access = static fn (): array => $admin->query(
+        "SELECT DISTINCT root_id, visibility, expires_at, protection_hash FROM entries WHERE id IN ('reply', 'child')"
+    )->fetch_all();
+    $before = $access();
+    $pair = ['--reply=reply', '--parent=root'];
+    $result = restore_tool_run($php('link_legacy_replies.php', '--dry-run', ...$pair), $runtime);
+    restore_tool_assert(
+        $result['code'] === 0 && $access() === $before
+        && str_contains($result['out'], 'private, expires 2036-01-01 00:00:00 UTC, password protected'),
+        'the dry run shows the access settings of the thread and changes nothing'
+    );
+    $result = restore_tool_run($php('link_legacy_replies.php', '--apply', ...$pair), $runtime);
+    restore_tool_assert(
+        $result['code'] === 0 && $access() === [['root', 'private', '2036-01-01 00:00:00', 'hash']],
+        'a linked reply and its replies become as private as the thread'
+    );
+
+    // Two installers at once. This connection holds the lock until both of
+    // them wait for it, so neither may have created anything by then.
+    $admin->query("DROP DATABASE `{$database}`");
+    $admin->query("CREATE DATABASE `{$database}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+    $admin->select_db($database);
+    schema_lock($admin);
+    $installers = [];
+    foreach ([1, 2] as $number) {
+        $log = ['file', "{$directory}/install-{$number}.log", 'w'];
+        $installers[] = proc_open([PHP_BINARY, "{$app}/src/install.php"], [1 => $log, 2 => $log], $pipes, null, $migration);
+    }
+    $waiting = 0;
+    for ($attempt = 0; $attempt < 100 && $waiting < 2; $attempt++) {
+        usleep(100_000);
+        $waiting = count(array_filter(
+            $admin->query('SHOW PROCESSLIST')->fetch_all(MYSQLI_ASSOC),
+            static fn (array $row): bool => $row['db'] === $database && $row['State'] === 'User lock'
+        ));
+    }
+    $untouched = $tables() === [];
+    $admin->query("DO RELEASE_LOCK(CONCAT('opng_schema_', LEFT(SHA2(DATABASE(), 256), 40)))");
+    $codes = array_map('proc_close', $installers);
+    restore_tool_assert(
+        $waiting === 2 && $untouched && $codes === [0, 0] && $tables() === $all_tables,
+        'simultaneous installers wait for each other and both succeed'
+    );
+
+    $accounts = static fn (): array => array_column($admin->query('SELECT email FROM users ORDER BY id')->fetch_all(), 0);
+    $admin->query("INSERT INTO users (username, email, password_hash) VALUES ('admin', 'admin@example.test', 'hash')");
+    $result = restore_tool_run($php('seed.php', '--force'), $runtime);
+    restore_tool_assert(
+        $result['code'] === 1 && $accounts() === ['admin@example.test'] && $ids() === '',
+        'tools/seed.php changes nothing when there are other accounts'
+    );
+    $admin->query('DELETE FROM users');
+    $result = restore_tool_run($php('seed.php'), $runtime, "yes\n");
+    restore_tool_assert(
+        $result['code'] === 1 && $accounts() === [],
+        'anything other than SEED cancels an interactive seed'
+    );
+    $secrets = [];
+    foreach (["SEED\n" => [], '' => ['--force']] as $input => $arguments) {
+        $result = restore_tool_run($php('seed.php', ...$arguments), $runtime, $input);
+        preg_match('/Contrasena[^:]*: (\S+)/', $result['out'], $match);
+        $hash = (string) $admin->query("SELECT password_hash FROM users WHERE role = 'admin' LIMIT 1")->fetch_row()[0];
+        if ($result['code'] !== 0 || count($accounts()) !== 10 || !password_verify($match[1] ?? '', $hash)) {
+            restore_tool_fail('tools/seed.php did not create the accounts: ' . $result['err']);
+        }
+        $secrets[] = $match[1];
+    }
+    restore_tool_assert(
+        $secrets[0] !== $secrets[1],
+        'tools/seed.php replaces its own data and prints a new random password each time'
+    );
 } catch (Throwable $exception) {
     fwrite(STDERR, 'FAIL: ' . $exception->getMessage() . "\n");
     $exit_code = 1;
@@ -323,6 +403,6 @@ try {
 }
 
 if ($exit_code === 0) {
-    echo "Restore tool contracts passed: accounts, encryption, checksums and cleanup.\n";
+    echo "CLI tool contracts passed: accounts, encryption, checksums, locks, sample data and cleanup.\n";
 }
 exit($exit_code);

@@ -282,6 +282,18 @@ function schema_split_sql_stream($stream, callable $emit): void
 }
 
 /**
+ * Wait until no other installer or migration works on this database (ROB-36).
+ * The server releases the lock when the connection ends.
+ */
+function schema_lock(mysqli $db, int $timeout = 120): void
+{
+    $result = $db->query("SELECT GET_LOCK(CONCAT('opng_schema_', LEFT(SHA2(DATABASE(), 256), 40)), {$timeout})");
+    if (!$result instanceof mysqli_result || (int) ($result->fetch_row()[0] ?? 0) !== 1) {
+        throw new RuntimeException('Another installation or migration is still running. Try again when it ends.');
+    }
+}
+
+/**
  * Apply every pending migration in order.
  *
  * MySQL DDL commits implicitly, so a failed migration is reported and left
@@ -291,6 +303,7 @@ function schema_split_sql_stream($stream, callable $emit): void
  */
 function schema_apply_migrations(mysqli $db, string $directory): array
 {
+    schema_lock($db);
     schema_migrations_table($db);
     $applied = schema_applied_versions($db);
     $applied_lookup = array_fill_keys($applied, true);

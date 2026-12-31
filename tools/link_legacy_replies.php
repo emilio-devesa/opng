@@ -11,6 +11,8 @@
  * - The --apply mode requires explicit, reviewed IDs. It never guesses relations:
  *   it checks the "RE: " prefix, the topic, the time order, that the reply
  *   is still unrelated, and recomputes root_id/depth for its whole subtree.
+ * - Like any other reply, the subtree takes the visibility, expiry and password
+ *   of the thread (ROB-40). The dry run shows them.
  * - Every applied link is recorded in audit_log.
  */
 
@@ -22,6 +24,7 @@ if (PHP_SAPI !== 'cli') {
 require __DIR__ . '/../src/config.php';
 require_once __DIR__ . '/../src/includes/db_session.php';
 require __DIR__ . '/../src/includes/thread.php';
+require_once __DIR__ . '/../src/includes/entry_access.php';
 require __DIR__ . '/../src/includes/audit_log.php';
 
 /**
@@ -90,11 +93,13 @@ function link_legacy_same_topic(string $left, string $right): bool
 }
 
 /**
- * Recompute root_id/depth for a node and every descendant.
+ * Recompute root_id/depth for a node and every descendant, and copy the access
+ * settings of the thread to all of them.
  *
  * Legacy replies were inserted as roots, so their children (if any) still
  * point at the old root. The traversal runs inside the caller's transaction.
  *
+ * @param array{visibility: string, expires_at: string|null, protection_hash: string|null} $access
  * @return array{updated: int, root_id: string, depth: int}
  */
 function link_legacy_apply_position(
@@ -102,14 +107,20 @@ function link_legacy_apply_position(
     string $reply_id,
     string $parent_id,
     string $root_id,
-    int $depth
+    int $depth,
+    array $access
 ): array {
     if ($depth > OPNG_MAX_THREAD_DEPTH) {
         throw new RuntimeException('The reply and its subtree would exceed the maximum thread depth.');
     }
 
-    $update = $db->prepare('UPDATE entries SET parent_id = ?, root_id = ?, depth = ? WHERE id = ?');
-    $update->bind_param('ssis', $parent_id, $root_id, $depth, $reply_id);
+    ['visibility' => $visibility, 'expires_at' => $expires_at, 'protection_hash' => $protection_hash] = $access;
+    $update = $db->prepare(
+        'UPDATE entries
+         SET parent_id = ?, root_id = ?, depth = ?, visibility = ?, expires_at = ?, protection_hash = ?
+         WHERE id = ?'
+    );
+    $update->bind_param('ssissss', $parent_id, $root_id, $depth, $visibility, $expires_at, $protection_hash, $reply_id);
     $update->execute();
     $update->close();
 
@@ -118,7 +129,9 @@ function link_legacy_apply_position(
     $children_select = $db->prepare(
         'SELECT id FROM entries WHERE parent_id = ? ORDER BY date ASC, id ASC FOR UPDATE'
     );
-    $update_child = $db->prepare('UPDATE entries SET root_id = ?, depth = ? WHERE id = ?');
+    $update_child = $db->prepare(
+        'UPDATE entries SET root_id = ?, depth = ?, visibility = ?, expires_at = ?, protection_hash = ? WHERE id = ?'
+    );
     while ($queue !== []) {
         [$current_id, $current_depth] = array_shift($queue);
         $children_select->bind_param('s', $current_id);
@@ -132,7 +145,15 @@ function link_legacy_apply_position(
                 $update_child->close();
                 throw new RuntimeException('The reply subtree would exceed the maximum thread depth.');
             }
-            $update_child->bind_param('sis', $root_id, $child_depth, $child_id);
+            $update_child->bind_param(
+                'sissss',
+                $root_id,
+                $child_depth,
+                $visibility,
+                $expires_at,
+                $protection_hash,
+                $child_id
+            );
             $update_child->execute();
             $updated++;
             $queue[] = [$child_id, $child_depth];
@@ -147,12 +168,19 @@ function link_legacy_apply_position(
 /**
  * Validate one explicit pair and return the rows that would be linked.
  *
- * @return array{reply: array<string, mixed>, parent: array<string, mixed>, root_id: string, depth: int}
+ * @return array{
+ *   reply: array<string, mixed>,
+ *   parent: array<string, mixed>,
+ *   root_id: string,
+ *   depth: int,
+ *   access: array{visibility: string, expires_at: string|null, protection_hash: string|null}
+ * }
  */
 function link_legacy_validate_pair(mysqli $db, string $reply_id, string $parent_id): array
 {
     $select = $db->prepare(
-        'SELECT id, topic, date, parent_id, root_id, depth, user_id
+        'SELECT id, topic, date, parent_id, root_id, depth, user_id,
+                visibility, expires_at, protection_hash, deleted_at
          FROM entries WHERE id = ? FOR UPDATE'
     );
     $rows = [];
@@ -172,6 +200,9 @@ function link_legacy_validate_pair(mysqli $db, string $reply_id, string $parent_
     $parent = $rows['parent'];
     if ($reply_id === $parent_id) {
         throw new RuntimeException('A paste cannot be linked to itself.');
+    }
+    if ($reply['deleted_at'] !== null || $parent['deleted_at'] !== null) {
+        throw new RuntimeException('A paste in the trash cannot be linked.');
     }
     if ($reply['parent_id'] !== null || (int) $reply['depth'] !== 0) {
         throw new RuntimeException('The reply is already part of a thread.');
@@ -201,6 +232,7 @@ function link_legacy_validate_pair(mysqli $db, string $reply_id, string $parent_
         'parent' => $parent,
         'root_id' => $root_id,
         'depth' => $parent_depth + 1,
+        'access' => entry_reply_inherited_fields($parent),
     ];
 }
 
@@ -327,7 +359,8 @@ try {
                     $reply_id,
                     $parent_id,
                     $pair['root_id'],
-                    $pair['depth']
+                    $pair['depth'],
+                    $pair['access']
                 );
                 if (!$db->commit()) {
                     throw new RuntimeException('The link transaction could not be committed.');
@@ -345,7 +378,12 @@ try {
                 $db->rollback();
                 echo "WOULD LINK: reply {$reply_id} -> parent {$parent_id} "
                     . "(root {$pair['root_id']}, depth {$pair['depth']}, "
-                    . "{$subtree['count']} descendant(s))\n";
+                    . "{$subtree['count']} descendant(s))\n"
+                    . "  Access after linking: {$pair['access']['visibility']}, "
+                    . ($pair['access']['expires_at'] === null
+                        ? 'no expiry'
+                        : "expires {$pair['access']['expires_at']} UTC")
+                    . ($pair['access']['protection_hash'] === null ? '' : ', password protected') . "\n";
             }
         } catch (Throwable $exception) {
             $db->rollback();

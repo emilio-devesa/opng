@@ -476,13 +476,20 @@ function opng_doctor_checks(array $context): array
         );
     } else {
         $backup_errors = external_backup_validate_config($backup_config);
+        $readable = $backup_config['target'] === 's3' && $backup_config['key'] === '';
         $results[] = opng_doctor_result(
             'external_backup',
             'External backups',
-            $backup_errors === [] ? OPNG_DOCTOR_OK : OPNG_DOCTOR_FAIL,
-            $backup_errors === []
-                ? 'The ' . $backup_config['target'] . ' backup target is ready.'
-                : implode(' ', $backup_errors)
+            match (true) {
+                $backup_errors !== [] => OPNG_DOCTOR_FAIL,
+                $readable => OPNG_DOCTOR_WARN,
+                default => OPNG_DOCTOR_OK,
+            },
+            match (true) {
+                $backup_errors !== [] => implode(' ', $backup_errors),
+                $readable => 'The storage provider can read the backups. Set OPNG_BACKUP_KEY to encrypt them first.',
+                default => 'The ' . $backup_config['target'] . ' backup target is ready.',
+            }
         );
     }
 

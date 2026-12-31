@@ -230,6 +230,7 @@ try {
         $migration_port
     );
     db_configure_session($conn);
+    schema_lock($conn);
 
     foreach ([
         'users' => 'Users',
@@ -601,4 +602,6 @@ try {
     $conn->close();
 } catch (mysqli_sql_exception $exception) {
     install_fail('Database operation failed; check the configured migration account and server log.', $exception->getMessage());
+} catch (RuntimeException $exception) {
+    install_fail($exception->getMessage());
 }

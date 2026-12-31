@@ -256,6 +256,22 @@ expect_doctor(
     $failures
 );
 
+putenv('OPNG_BACKUP_TARGET=s3');
+putenv('OPNG_BACKUP_S3_ENDPOINT=https://s3.example.com');
+foreach (['BUCKET', 'ACCESS_KEY', 'SECRET_KEY'] as $setting) {
+    putenv("OPNG_BACKUP_S3_{$setting}=fixture");
+}
+foreach (['' => OPNG_DOCTOR_WARN, base64_encode(str_repeat('b', 32)) => OPNG_DOCTOR_OK] as $backup_key => $expected) {
+    putenv('OPNG_BACKUP_KEY=' . $backup_key);
+    expect_doctor(
+        array_column(opng_doctor_checks($base), 'status', 'id')['external_backup'] === $expected,
+        'S3 backups that the provider can read are a warning',
+        $failures
+    );
+}
+putenv('OPNG_BACKUP_TARGET');
+putenv('OPNG_BACKUP_KEY');
+
 chmod($config, 0666);
 // PHP 8.2 keeps the previous fileperms() result in the stat cache, while
 // 8.3+ invalidates it on chmod(); clear it explicitly for both.

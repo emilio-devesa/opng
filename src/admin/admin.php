@@ -784,9 +784,9 @@ require(__DIR__ . "/../includes/layout_header.php");
                     <button type="button" class="admin-action-trigger" data-admin-dialog-open aria-haspopup="dialog" aria-controls="admin-seed-dialog" data-i18n="admin_seed_button">Load sample data</button>
                     <dialog id="admin-seed-dialog" class="admin-action-dialog" aria-labelledby="admin-seed-dialog-title">
                         <h2 id="admin-seed-dialog-title" data-i18n="admin_seed_title">Load sample data</h2>
-                        <p data-i18n="admin_seed_cli_only">For security, the website does not execute the seeder. Run the command below from the repository root in a terminal.</p>
+                        <p data-i18n="admin_seed_cli_only">The website never runs this tool, and only the source repository includes it. Run this command in a terminal from the repository root.</p>
                         <pre><code>php tools/seed.php</code></pre>
-                        <p data-i18n="admin_seed_cleanup_warning">The script first removes the existing sample data before inserting it again.</p>
+                        <p data-i18n="admin_seed_cleanup_warning">It asks for confirmation and stops if there is any account that it did not create. Running it again replaces only its own accounts and entries.</p>
                         <div class="admin-dialog-actions">
                             <button type="button" data-admin-dialog-close data-i18n="cancel">Cancel</button>
                             <button type="submit" data-i18n="admin_view_instructions">View instructions</button>

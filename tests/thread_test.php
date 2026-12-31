@@ -295,7 +295,7 @@ expect_thread(
     && str_contains($legacy_tool, 'entry.link_legacy')
     && str_contains($legacy_tool, 'link_legacy_apply_position')
     && str_contains($legacy_tool, 'link_legacy_subtree_metrics')
-    && str_contains($legacy_tool, 'UPDATE entries SET parent_id = ?, root_id = ?, depth = ?')
+    && str_contains($legacy_tool, 'SET parent_id = ?, root_id = ?, depth = ?, visibility = ?')
     && !str_contains($legacy_tool, 'WITH RECURSIVE'),
     'the legacy linker is CLI-only, dry-run first, explicit-ID only and MySQL 5.7 compatible',
     $failures

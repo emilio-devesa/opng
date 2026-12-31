@@ -140,7 +140,7 @@ $context = [
     'admins' => $admins,
     'mfa_active_admins' => $mfa_active_admins,
     'trash_overdue' => $trash_overdue,
-    'expired_retention' => getenv('OPNG_EXPIRED_RETENTION_DAYS') ?: null,
+    'expired_retention' => (string) getenv('OPNG_EXPIRED_RETENTION_DAYS'),
     'text_bytes' => $text_bytes,
     'strict' => $options['strict'],
 ];

@@ -293,6 +293,58 @@ try {
         rmdir($directory);
     }
     backup_restore_pass('plain and encrypted snapshot files verify on the disposable server');
+
+    // An S3 provider receives the files that a local directory would hold: the
+    // encrypted dump and its checksum, never readable text (SEC-41).
+    $bucket = sys_get_temp_dir() . '/opng_bucket_fixture_' . bin2hex(random_bytes(8));
+    mkdir($bucket, 0700);
+    $provider = proc_open([PHP_BINARY, '-r', <<<'PHP'
+        $server = stream_socket_server('tcp://127.0.0.1:0');
+        echo stream_socket_get_name($server, false), "\n";
+        for ($uploads = 0; $uploads < 2; $uploads++) {
+            $peer = stream_socket_accept($server, 30);
+            for ($head = ''; !str_ends_with($head, "\r\n\r\n"); $head .= fgetc($peer));
+            preg_match('#^PUT /bucket/copies/(\S+) #', $head, $name);
+            preg_match('/content-length: (\d+)/i', $head, $length);
+            preg_match('/x-amz-content-sha256: (\S+)/i', $head, $hash);
+            $body = stream_get_contents($peer, (int) $length[1]);
+            $status = hash('sha256', $body) === $hash[1] ? '200 OK' : '400 Bad Request';
+            file_put_contents($argv[1] . '/' . $name[1], $body);
+            fwrite($peer, "HTTP/1.1 {$status}\r\nContent-Length: 0\r\n\r\n");
+            fclose($peer);
+        }
+        PHP, $bucket], [1 => ['pipe', 'w']], $pipes);
+    if (!is_resource($provider)) {
+        backup_restore_fail('the fake S3 provider could not be started');
+    }
+    try {
+        putenv('OPNG_BACKUP_TARGET=s3');
+        putenv('OPNG_BACKUP_S3_ENDPOINT=http://' . trim((string) fgets($pipes[1])));
+        putenv('OPNG_BACKUP_S3_BUCKET=bucket');
+        putenv('OPNG_BACKUP_S3_PREFIX=copies');
+        putenv('OPNG_BACKUP_S3_ACCESS_KEY=fixture');
+        putenv('OPNG_BACKUP_S3_SECRET_KEY=fixture');
+        $copy = external_backup_run($db);
+        $files = array_map('basename', glob($bucket . '/*') ?: []);
+        if ($files !== [$copy['name'], $copy['name'] . '.sha256'] || !str_ends_with($copy['name'], '.enc')) {
+            throw new RuntimeException('the S3 bucket holds unexpected files: ' . implode(', ', $files));
+        }
+        $object = (string) file_get_contents($bucket . '/' . $copy['name']);
+        if (!str_starts_with($object, OPNG_EXTERNAL_BACKUP_MAGIC) || str_contains($object, 'CREATE TABLE')) {
+            throw new RuntimeException('the S3 provider received a readable dump');
+        }
+        if (external_backup_verify_file($bucket . '/' . $copy['name']) !== $verified + ['encrypted' => true]) {
+            throw new RuntimeException('the S3 copy does not restore the snapshot');
+        }
+    } finally {
+        foreach (glob($bucket . '/*') ?: [] as $file) {
+            unlink($file);
+        }
+        rmdir($bucket);
+        proc_terminate($provider);
+        putenv('OPNG_BACKUP_TARGET');
+    }
+    backup_restore_pass('an S3 copy is uploaded encrypted, with its checksum, and it restores');
     if ($dump_database !== $source) {
         backup_restore_fail('the dump reports the wrong source database');
     }

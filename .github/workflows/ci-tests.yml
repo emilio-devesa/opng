@@ -51,6 +51,9 @@ jobs:
       - name: Startup doctor regression test
         run: php tests/doctor_test.php
 
+      - name: Test mail transport
+        run: php tests/mailer_test.php
+
       - name: Keyed identifier hashing regression test
         run: php tests/hashing_test.php
 
@@ -180,6 +183,8 @@ jobs:
     name: HTML validation and axe accessibility
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      OPNG_SEED_PASSWORD: ci-sample-password
     services:
       mysql:
         image: mysql:8.0
@@ -230,7 +235,7 @@ jobs:
           OPNG_INSTALL_DB_PASS: ci-root-password
         run: |
           php src/install.php
-          php tools/seed.php
+          php tools/seed.php --force
 
       - name: Start the PHP server
         env:

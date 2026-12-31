@@ -35,6 +35,13 @@
  *                                 rate limiting; leave empty otherwise.
  *     OPNG_STORAGE_QUOTA_BYTES    Global paste-text quota in bytes
  *                                 (default: 10 GiB).
+ *                                 Guests stop at 90% of it.
+ *     OPNG_TRASH_RETENTION_DAYS   Days that deleted threads stay in the trash
+ *                                 (default: 7) before tools/trash_purge.php
+ *                                 removes them.
+ *     OPNG_EXPIRED_RETENTION_DAYS Days after which the same tool deletes
+ *                                 expired pastes (0-3650). Unset by default:
+ *                                 they are hidden, but never deleted.
  *     OPNG_DB_CONNECT_TIMEOUT     MySQL connection timeout in seconds
  *                                 (default: 5; accepted range 1-60).
  *     OPNG_DB_READ_TIMEOUT        Optional MySQL read timeout in seconds

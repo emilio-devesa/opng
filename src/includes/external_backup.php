@@ -499,9 +499,11 @@ function external_backup_run(mysqli $db): array
         $dumpBytes = $hashed['bytes'];
         $name = 'opng-' . gmdate('Ymd-His') . '-' . bin2hex(random_bytes(4));
 
+        $encrypted = $config['key'] !== '';
+        $name .= $encrypted ? '.enc' : '.sql';
+        $checksumLine = $checksum . '  ' . $name . "\n";
+
         if ($config['target'] === 'local') {
-            $encrypted = $config['key'] !== '';
-            $name .= $encrypted ? '.enc' : '.sql';
             $path = rtrim($config['directory'], '/') . '/' . $name;
             $temporary = tempnam($config['directory'], '.opng-backup-');
             if ($temporary === false) {
@@ -530,7 +532,6 @@ function external_backup_run(mysqli $db): array
                 @unlink($temporary);
                 throw new RuntimeException('Backup file could not be finalized.');
             }
-            $checksumLine = $checksum . '  ' . $name . "\n";
             if (@file_put_contents($path . '.sha256', $checksumLine, LOCK_EX) === false) {
                 throw new RuntimeException('Backup checksum could not be written.');
             }
@@ -552,10 +553,21 @@ function external_backup_run(mysqli $db): array
             ];
         }
 
-        $name .= '.sql';
+        // The provider receives the same two files as a local directory, so it
+        // never holds a readable copy when there is a key (SEC-41).
         $objectKey = trim($config['s3_prefix'], '/');
         $objectKey = $objectKey === '' ? $name : $objectKey . '/' . $name;
-        $url = external_backup_s3_put_stream($stream, $dumpBytes, $objectKey, $config, $checksum);
+        $payload = $stream;
+        if ($encrypted) {
+            $payload = tmpfile();
+            if ($payload === false) {
+                throw new RuntimeException('Backup temporary stream is unavailable.');
+            }
+            external_backup_encrypt_stream($stream, $payload);
+            $hashed = external_backup_stream_checksum($payload);
+        }
+        $url = external_backup_s3_put_stream($payload, $hashed['bytes'], $objectKey, $config, $hashed['checksum']);
+        external_backup_s3_put($checksumLine, $objectKey . '.sha256', $config);
         opng_log('info', 'external_backup_completed', [
             'target' => 's3',
             'name' => $name,
