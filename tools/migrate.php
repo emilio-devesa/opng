@@ -18,6 +18,12 @@ if (PHP_SAPI !== 'cli') {
     exit("This script can only be run from the command line.\n");
 }
 
+require __DIR__ . '/../src/includes/cli.php';
+
+foreach (cli_arguments() as $argument) {
+    cli_reject($argument, 'php tools/migrate.php');
+}
+
 require __DIR__ . '/../src/config.php';
 require __DIR__ . '/../src/includes/maintenance_db.php';
 require __DIR__ . '/../src/includes/schema.php';

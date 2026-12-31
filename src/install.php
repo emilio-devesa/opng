@@ -6,6 +6,12 @@ if (PHP_SAPI !== 'cli') {
     exit;
 }
 
+require __DIR__ . '/includes/cli.php';
+
+foreach (cli_arguments() as $argument) {
+    cli_reject($argument, 'OPNG_INSTALL_DB_USER=... OPNG_INSTALL_DB_PASS=... php tools/install.php');
+}
+
 require __DIR__ . '/config.php';
 require __DIR__ . '/includes/db_session.php';
 require __DIR__ . '/includes/schema.php';

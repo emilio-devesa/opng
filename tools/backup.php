@@ -20,23 +20,18 @@ if (PHP_SAPI !== 'cli') {
     exit("This script can only be run from the command line.\n");
 }
 
+require __DIR__ . '/../src/includes/cli.php';
+
+// One destination at most; anything else that begins with a dash is an option.
+$arguments = cli_arguments();
+$output = $arguments[0] ?? '-';
+if (count($arguments) > 1 || ($output !== '-' && str_starts_with($output, '-'))) {
+    cli_reject($arguments[1] ?? $output, 'php tools/backup.php [output.sql|-]');
+}
+
 require __DIR__ . '/../src/config.php';
 require_once __DIR__ . '/../src/includes/db_session.php';
 require __DIR__ . '/../src/includes/sql_backup.php';
-
-// PHP 8.5 may report register_argc_argv=Off while the CLI still defines
-// $argv; $_SERVER['argv'] is available in every CLI invocation.
-$argv = $_SERVER['argv'] ?? [];
-
-$output = $argv[1] ?? '-';
-if ($output === '--help' || $output === '-h') {
-    echo "Usage: php tools/backup.php [output.sql|-]\n";
-    exit(0);
-}
-if (count($argv) > 2) {
-    fwrite(STDERR, "Usage: php tools/backup.php [output.sql|-]\n");
-    exit(2);
-}
 
 $to_stdout = $output === '-';
 umask(0077);

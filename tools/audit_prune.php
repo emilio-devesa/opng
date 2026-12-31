@@ -17,18 +17,19 @@ if (PHP_SAPI !== 'cli') {
     exit("This script can only be run from the command line.\n");
 }
 
+require __DIR__ . '/../src/includes/cli.php';
+
+$days = null;
+foreach (cli_arguments() as $argument) {
+    $days = filter_var($argument, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    if ($days === false) {
+        cli_reject($argument, 'php tools/audit_prune.php [days]');
+    }
+}
+
 require __DIR__ . '/../src/config.php';
 require_once __DIR__ . '/../src/includes/db_session.php';
 require __DIR__ . '/../src/includes/audit_log.php';
-
-$days = null;
-if (isset($argv[1])) {
-    $days = filter_var($argv[1], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-    if ($days === false) {
-        fwrite(STDERR, "ERROR: days must be a positive integer\n");
-        exit(1);
-    }
-}
 
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 

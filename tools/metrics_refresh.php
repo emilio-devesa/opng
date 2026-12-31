@@ -20,6 +20,12 @@ if (PHP_SAPI !== 'cli') {
     exit("This script can only be run from the command line.\n");
 }
 
+require __DIR__ . '/../src/includes/cli.php';
+
+foreach (cli_arguments() as $argument) {
+    cli_reject($argument, 'php tools/metrics_refresh.php');
+}
+
 require __DIR__ . '/../src/config.php';
 require_once __DIR__ . '/../src/includes/db_session.php';
 require __DIR__ . '/../src/includes/admin_metrics.php';

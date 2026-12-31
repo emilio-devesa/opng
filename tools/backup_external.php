@@ -17,23 +17,22 @@ if (PHP_SAPI !== 'cli') {
     exit("This script can only be run from the command line.\n");
 }
 
+require __DIR__ . '/../src/includes/cli.php';
+
+$verifyPath = null;
+foreach (cli_arguments() as $argument) {
+    if (preg_match('/\A--verify=(.+)\z/s', $argument, $match) !== 1) {
+        cli_reject($argument, 'php tools/backup_external.php [--verify=/absolute/path/to/backup.sql]');
+    }
+    $verifyPath = $match[1];
+}
+
 require __DIR__ . '/../src/config.php';
 require_once __DIR__ . '/../src/includes/db_session.php';
 require __DIR__ . '/../src/includes/external_backup.php';
 require __DIR__ . '/../src/includes/audit_log.php';
 
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
-
-// PHP 8.5 may report register_argc_argv=Off while the CLI still defines
-// $argv; $_SERVER['argv'] is available in every CLI invocation.
-$argv = $_SERVER['argv'] ?? [];
-
-$verifyPath = null;
-foreach (array_slice($argv, 1) as $argument) {
-    if (str_starts_with($argument, '--verify=')) {
-        $verifyPath = substr($argument, strlen('--verify='));
-    }
-}
 
 if (!external_backup_enabled()) {
     fwrite(STDERR, "ERROR: set OPNG_BACKUP_TARGET to local or s3 first.\n");

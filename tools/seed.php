@@ -21,6 +21,16 @@ if (PHP_SAPI !== 'cli') {
     exit("This script can only be run from the command line.\n");
 }
 
+require __DIR__ . '/../src/includes/cli.php';
+
+$force = false;
+foreach (cli_arguments() as $argument) {
+    if ($argument !== '--force') {
+        cli_reject($argument, 'php tools/seed.php [--force]');
+    }
+    $force = true;
+}
+
 require __DIR__ . '/../src/config.php';
 require_once __DIR__ . '/../src/includes/db_session.php';
 require __DIR__ . '/../src/includes/user_quota.php';
@@ -59,9 +69,7 @@ if ($other_accounts > 0) {
     );
     exit(1);
 }
-// PHP 8.5 may report register_argc_argv=Off while the CLI still defines
-// $argv; $_SERVER['argv'] is available in every CLI invocation.
-if (!in_array('--force', array_slice($_SERVER['argv'] ?? [], 1), true)) {
+if (!$force) {
     echo "This adds sample pastes and accounts, two of them administrators, to '{$mysql_dbname}'.\n";
     echo 'Type SEED to continue: ';
     if (trim((string) fgets(STDIN)) !== 'SEED') {
