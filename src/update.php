@@ -5,13 +5,11 @@ require_once __DIR__ . '/bootstrap.php';
 // Real paste editing (UPDATE).
 // Only the paste author or an administrator may do it.
 session_start_secured();
-require("includes/rules.php");
-require("includes/paste_validation.php");
 require("includes/paste_permissions.php");
 require("includes/user_quota.php");
 require("includes/admin_metrics.php");
 require("includes/account_role.php");
-require_once("includes/entry_access.php");
+require_once("includes/paste_form.php");
 require_once("includes/audit_log.php");
 
 // ------------------ Security validations ------------------
@@ -19,7 +17,7 @@ if (
     !isset($_SESSION['user_id'])
     || http_positive_integer($_SESSION['user_id']) === null
 ) {
-    opng_error_redirect('error_sign_in_to_edit');
+    paste_form_reject('error_sign_in_to_edit');
 }
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -29,28 +27,28 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 }
 
 if (!csrf_valid($_POST['csrf_token'] ?? null)) {
-    opng_error_redirect('error_csrf');
+    paste_form_reject('error_form_expired');
 }
 
 // The ID must be alphanumeric (same format that submit.php generates)
 $id = http_string_parameter($_POST, 'input_ID', 255, false);
 if ($id === null || !http_valid_entry_id($id)) {
-    opng_error_redirect('error_invalid_id');
+    paste_form_reject('error_invalid_id');
 }
 
 // Field validation
 // Preserve the exact text, including leading indentation and trailing newlines.
-$text = http_string_parameter($_POST, 'input_text', OPNG_MAX_PASTE_BYTES + 1, false);
-$topic = http_string_parameter($_POST, 'input_topic', OPNG_MAX_TOPIC_BYTES + 1);
+$text = http_string_parameter($_POST, 'input_text', PHP_INT_MAX, false);
+$topic = http_string_parameter($_POST, 'input_topic', PHP_INT_MAX);
 $language = http_string_parameter($_POST, 'input_language', 255);
 if ($text === null || $topic === null || $language === null) {
-    opng_error_redirect('error_invalid_paste');
+    paste_form_reject('error_invalid_paste');
 }
 
 // Values
 $validation_error = paste_validation_error($text, $topic);
 if ($validation_error !== null) {
-    opng_error_redirect($validation_error);
+    paste_form_reject($validation_error);
 }
 
 // Access fields are only meaningful for thread roots. Replies inherit the
@@ -58,7 +56,7 @@ if ($validation_error !== null) {
 // not post these values and the transaction leaves them untouched (10.5).
 $access_input = entry_access_input($_POST, true);
 if (is_string($access_input)) {
-    opng_error_redirect($access_input);
+    paste_form_reject($access_input);
 }
 $visibility = $access_input['visibility'];
 $protection_password = $access_input['password'];
@@ -68,22 +66,22 @@ $remove_protection = $access_input['remove'];
 try {
     $rules = load_rules();
 } catch (RuntimeException $exception) {
-    opng_error_redirect('error_language_config');
+    paste_form_reject('error_language_config');
 }
 if (!isset($rules[$language])) {
-    opng_error_redirect('error_invalid_language');
+    paste_form_reject('error_invalid_language');
 }
 
 // Connect to the database
 $db = db_connect();
 if (!$db) {
-    opng_error_redirect('error_database_unavailable');
+    paste_form_reject('error_database_unavailable');
 }
 // db_connect() may have revoked a stale session.
 ['id' => $current_user_id, 'role' => $user_role] = current_viewer($db);
 if ($current_user_id === null) {
     $db->close();
-    opng_error_redirect('error_sign_in_to_edit');
+    paste_form_reject('error_sign_in_to_edit');
 }
 
 // Hashing is expensive, so prepare it before the transaction and outside every
@@ -134,7 +132,7 @@ try {
         $db->rollback();
         $transaction_started = false;
         $db->close();
-        opng_error_redirect('error_database_operation');
+        paste_form_reject('error_database_operation');
     }
 
     // Discover the owner before locking the account. The row is re-read with
@@ -156,7 +154,7 @@ try {
         $db->rollback();
         $transaction_started = false;
         $db->close();
-        opng_error_redirect('error_entry_not_found');
+        paste_form_reject('error_entry_not_found');
     }
     $owner_id = $entry['user_id'] !== null ? (int) $entry['user_id'] : null;
 
@@ -168,14 +166,14 @@ try {
             $db->rollback();
             $transaction_started = false;
             $db->close();
-            opng_error_redirect('error_database_operation');
+            paste_form_reject('error_database_operation');
         }
     }
 
     // The entry is the last resource in the global lock order.
     $stmt = $db->prepare(
-        'SELECT user_id, parent_id, root_id, depth, visibility, expires_at, deleted_at, protection_hash,
-                OCTET_LENGTH(text) AS text_bytes
+        'SELECT id, user_id, parent_id, root_id, depth, visibility, expires_at, deleted_at, protection_hash,
+                language, topic, text
          FROM entries WHERE id = ? FOR UPDATE'
     );
     $stmt->bind_param('s', $id);
@@ -195,7 +193,7 @@ try {
         $db->rollback();
         $transaction_started = false;
         $db->close();
-        opng_error_redirect('error_entry_not_found');
+        paste_form_reject('error_entry_not_found');
     }
     $locked_owner_id = $entry['user_id'] !== null ? (int) $entry['user_id'] : null;
     if ($locked_owner_id !== $owner_id) {
@@ -207,10 +205,31 @@ try {
         $db->rollback();
         $transaction_started = false;
         $db->close();
-        opng_error_redirect('error_permission');
+        paste_form_reject('error_permission');
     }
 
-    $previous_bytes = (int) ($entry['text_bytes'] ?? 0);
+    // Do not overwrite what somebody else saved after this form was opened
+    // (ROB-35). Sending the same content twice is not a conflict.
+    $is_root = (int) $entry['depth'] === 0;
+    $same_content = [$entry['language'], $entry['topic'], $entry['text']] === [$language, $topic, $text]
+        && (!$is_root || (
+            $entry['visibility'] === $visibility
+            && $access_input['expiry'] === 'keep'
+            && $protection_password === ''
+            && !$remove_protection
+        ));
+    $revision = http_string_parameter($_POST, 'revision', 64, false) ?? '';
+    if (!$same_content && !hash_equals(entry_revision($entry), $revision)) {
+        $db->rollback();
+        $transaction_started = false;
+        $db->close();
+        if (!entry_can_view($entry, $current_user_id, $user_role)) {
+            paste_form_reject('error_protection_required');
+        }
+        paste_form_reject('error_edit_conflict', $entry);
+    }
+
+    $previous_bytes = strlen($entry['text']);
     $replacement_bytes = strlen($text);
     $global_delta = $replacement_bytes - $previous_bytes;
     $author_label = $owner_id === null ? 'Guest' : $usage['username'];
@@ -219,14 +238,14 @@ try {
         $db->rollback();
         $transaction_started = false;
         $db->close();
-        opng_error_redirect('error_global_storage_quota');
+        paste_form_reject('error_global_storage_quota');
     }
 
     if ($owner_id !== null && !user_quota_allows($usage, $previous_bytes, $replacement_bytes)) {
         $db->rollback();
         $transaction_started = false;
         $db->close();
-        opng_error_redirect('error_storage_quota');
+        paste_form_reject('error_storage_quota');
     }
 
     $stmt = $db->prepare(
@@ -240,13 +259,12 @@ try {
         $db->rollback();
         $transaction_started = false;
         $db->close();
-        opng_error_redirect('error_update_paste');
+        paste_form_reject('error_update_paste');
     }
 
     // Editing a thread root updates the access policy of every entry in the
     // thread so replies cannot drift away from their parent. Editing a reply
     // keeps the inherited values from the parent (10.5).
-    $is_root = (int) ($entry['depth'] ?? 0) === 0;
     if ($is_root) {
         $expires_at = $access_input['expiry'] === 'keep'
             ? $entry['expires_at']
@@ -285,7 +303,7 @@ try {
             $db->rollback();
             $transaction_started = false;
             $db->close();
-            opng_error_redirect('error_update_paste');
+            paste_form_reject('error_update_paste');
         }
         $stmt->close();
         $stmt = null;
@@ -299,14 +317,14 @@ try {
         $db->rollback();
         $transaction_started = false;
         $db->close();
-        opng_error_redirect('error_update_paste');
+        paste_form_reject('error_update_paste');
     }
     if (!$db->commit()) {
         error_log("OPNG update.php: failed to commit the paste transaction");
         $db->rollback();
         $transaction_started = false;
         $db->close();
-        opng_error_redirect('error_update_paste');
+        paste_form_reject('error_update_paste');
     }
     $transaction_started = false;
     opng_instrument_transaction_end('commit');
@@ -325,7 +343,7 @@ try {
         $db->rollback();
     }
     $db->close();
-    opng_error_redirect('error_database_operation');
+    paste_form_reject('error_database_operation');
 }
 $db->close();
 

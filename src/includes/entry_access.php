@@ -42,11 +42,11 @@ function entry_access_input(array $input, bool $editing = false): array|string
     if (!is_string($password) || str_contains($password, "\0") || entry_protection_error($password) !== null) {
         return 'error_protection_password';
     }
-    $remove = array_key_exists('remove_protection', $input);
-    if ($remove && ($input['remove_protection'] !== 'yes' || $password !== '')) {
+    $remove = $input['remove_protection'] ?? 'no';
+    if (!in_array($remove, ['yes', 'no'], true) || ($remove === 'yes' && $password !== '')) {
         return 'error_protection_password';
     }
-    return ['visibility' => $fields['visibility'], 'expiry' => $fields['expiry'], 'password' => $password, 'remove' => $remove];
+    return ['visibility' => $fields['visibility'], 'expiry' => $fields['expiry'], 'password' => $password, 'remove' => $remove === 'yes'];
 }
 
 /**

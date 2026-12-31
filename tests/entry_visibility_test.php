@@ -157,10 +157,15 @@ visibility_assert(entry_access_input([])['visibility'] === 'public', 'omitted vi
 foreach ([
     ['visibility' => null], ['visibility' => []], ['visibility' => str_repeat('x', 17)],
     ['expiry' => []], ['expiry' => 'invalid'], ['protection_password' => []],
-    ['protection_password' => str_repeat('é', 37)], ['remove_protection' => ['yes']],
+    ['protection_password' => str_repeat('é', 37)], ['remove_protection' => ['yes']], ['remove_protection' => 'maybe'],
+    ['protection_password' => 'secret', 'remove_protection' => 'yes'],
 ] as $bad) {
     visibility_assert(is_string(entry_access_input($bad)), 'malformed privacy fields return an error');
 }
+visibility_assert(
+    entry_access_input(['remove_protection' => 'yes'])['remove'] && !entry_access_input(['remove_protection' => 'no'])['remove'],
+    'the protection is removed only when the box is ticked'
+);
 visibility_assert(
     entry_access_input(['protection_password' => str_repeat('é', 36)])['password'] === str_repeat('é', 36),
     'a valid 72-byte password is preserved verbatim'

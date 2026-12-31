@@ -35,6 +35,19 @@ assert_same_value(
     'whitespace-only paste content is still rejected'
 );
 
+foreach ([
+    'the largest text' => [str_repeat('x', OPNG_MAX_PASTE_BYTES), 'topic', null],
+    'one byte too many' => [str_repeat('x', OPNG_MAX_PASTE_BYTES + 1), 'topic', 'error_text_too_large'],
+    'two bytes too many' => [str_repeat('x', OPNG_MAX_PASTE_BYTES + 2), 'topic', 'error_text_too_large'],
+    'a topic of 85 Chinese characters' => ['x', str_repeat('例', 85), null],
+    'a topic of 86 Chinese characters' => ['x', str_repeat('例', 86), 'error_topic_too_large'],
+    'a topic of 200 Chinese characters' => ['x', str_repeat('例', 200), 'error_topic_too_large'],
+    'a text that is not UTF-8' => ["\xff", 'topic', 'error_invalid_encoding'],
+    'a topic that is not UTF-8' => ['x', "\xff", 'error_invalid_encoding'],
+] as $case => [$case_text, $case_topic, $expected]) {
+    assert_same_value($expected, paste_validation_error($case_text, $case_topic), "{$case} gets its own answer (ROB-34)");
+}
+
 $root = dirname(__DIR__);
 foreach (['submit.php', 'update.php'] as $file) {
     $contents = file_get_contents($root . '/src/' . $file);
@@ -44,7 +57,7 @@ foreach (['submit.php', 'update.php'] as $file) {
     }
 
     $preserves = preg_match(
-        '/http_string_parameter\(\s*\$_POST,\s*[\'"]input_text[\'"],\s*OPNG_MAX_PASTE_BYTES\s*\+\s*1,\s*false\s*\)/',
+        '/http_string_parameter\(\s*\$_POST,\s*[\'"]input_text[\'"],\s*PHP_INT_MAX,\s*false\s*\)/',
         $contents
     ) === 1;
     if (!$preserves) {

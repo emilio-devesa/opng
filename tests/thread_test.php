@@ -179,7 +179,7 @@ expect_thread(
     && str_contains($view, 'thread_fetch_page($db, $thread_root_id, $thread_cursor, $user_id, $role)')
     && str_contains($view, 'thread_group($thread_nodes)')
     && str_contains($view, 'thread_ancestor_ids($thread_nodes, $array[\'id\'])')
-    && str_contains($view, 'name="parent_id"')
+    && str_contains($view, "'mode' => 'reply'")
     && str_contains($view, 'class="history-list"')
     && str_contains($view, 'class="thread-graph"')
     && str_contains($view, 'class="thread-tree"')

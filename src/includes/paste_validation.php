@@ -10,6 +10,9 @@ const OPNG_MAX_TOPIC_BYTES = 255;
  */
 function paste_validation_error(string $text, string $topic): ?string
 {
+    if (!mb_check_encoding($text, 'UTF-8') || !mb_check_encoding($topic, 'UTF-8')) {
+        return 'error_invalid_encoding';
+    }
     if (trim($text) === '') {
         return 'error_empty_text';
     }

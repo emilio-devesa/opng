@@ -63,6 +63,9 @@ jobs:
       - name: Paste text preservation regression test
         run: php tests/paste_text_preservation_test.php
 
+      - name: Shared paste editor regression test
+        run: php tests/paste_form_test.php
+
       - name: Error message catalog regression test
         run: php tests/error_messages_test.php
 

@@ -175,11 +175,11 @@ foreach ([
     '/src/auth/register.php' => "captcha_render('captcha.php'",
     '/src/auth/request_reset.php' => "captcha_render('captcha.php'",
     '/src/auth/login.php' => "captcha_render('captcha.php'",
-    '/src/pastebin.php' => "captcha_render('auth/captcha.php'",
+    '/src/includes/paste_form.php' => "'auth/captcha.php'",
 ] as $path => $renderer) {
     $source = file_get_contents($root . $path);
     expect(
-        is_string($source) && str_contains($source, $renderer),
+        is_string($source) && str_contains($source, 'captcha_render(') && str_contains($source, $renderer),
         "{$path} renders the shared accessible CAPTCHA",
         $failures
     );

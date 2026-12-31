@@ -93,11 +93,16 @@ def server(directory, env):
         process.wait(timeout=10)
 
 
+def edit_revision(browser, entry):
+    """The version of the entry that the edit form was opened with."""
+    return re.search(r'name="revision" value="([0-9a-f]{64})"', browser.request(f"/view.php?id={entry}&tab=edit")[2])[1]
+
+
 def exercise(first, second, sql, directory):
     guest, user = Browser(first), Browser(first)
     page = guest.request("/pastebin.php")[2]
     assert 'value="private"' not in page and 'value="unlisted"' in page
-    assert re.search(r'<a href="auth/login\.php" data-i18n="error_private_requires_login"', page)
+    assert re.search(r'<a href="auth/login\.php"[^>]* data-i18n="sign_in_new_tab"', page)
     paste = dict(input_topic="fixture", input_text="original", input_language="Plaintext")
     assert guest.request("/submit.php", dict(paste, visibility="private", csrf_token=csrf(page)))[0] == 403
     assert sql("SELECT COUNT(*) FROM entries") == "0"
@@ -115,7 +120,7 @@ def exercise(first, second, sql, directory):
     assert private_link not in guest.request("/index.php")[2]
     assert private_link in user.request("/index.php")[2]
     assert user.request("/view.php?id="+entry)[0] == 200 and guest.request("/view.php?id="+entry)[0] == 404
-    edit = dict(fields, input_ID=entry, input_text="original", protection_password="é"*36)
+    edit = dict(fields, input_ID=entry, input_text="original", protection_password="é"*36, revision=edit_revision(user, entry))
     assert user.request("/update.php", edit)[0] == 200
     stored_hash = sql("SELECT protection_hash FROM entries")
     assert stored_hash
@@ -123,19 +128,25 @@ def exercise(first, second, sql, directory):
     assert user.request("/update.php", edit)[0] == 400
     assert sql("SELECT CONCAT(visibility,':',text) FROM entries") == "private:original"
     assert sql("SELECT protection_hash FROM entries") == stored_hash
-    assert user.request("/update.php", dict(fields, input_ID=entry, remove_protection="yes"))[0] == 200
+    unlock = f"/unlock.php?id={entry}"
+    user.request(unlock, dict(csrf_token=csrf(user.request(unlock)[2]), protection_password="é"*36))
+    assert user.request("/update.php", dict(fields, input_ID=entry, remove_protection="yes",
+                                            revision=edit_revision(user, entry)))[0] == 200
+    assert sql("SELECT protection_hash IS NULL FROM entries") == "1"
     # Simulate elapsed time: neither the root nor its reply has a preset TTL left.
     assert user.request("/submit.php", dict(fields, parent_id=entry))[0] == 200
     deadline = sql("SELECT UTC_TIMESTAMP() + INTERVAL 12 HOUR")
     sql(f"UPDATE entries SET expires_at='{deadline}'")
     edit = dict(fields, input_ID=entry, input_text="edited")
     for change in [{}, {"expiry": "keep"}]:
-        assert user.request("/update.php", dict(edit, **change))[0] == 200
+        assert user.request("/update.php", dict(edit, revision=edit_revision(user, entry), **change))[0] == 200
         assert sql("SELECT expires_at FROM entries").splitlines() == [deadline, deadline]
-    assert user.request("/update.php", dict(edit, expiry="never"))[0] == 200
+    assert user.request("/update.php", dict(edit, expiry="never", revision=edit_revision(user, entry)))[0] == 200
     assert sql("SELECT COUNT(*) FROM entries WHERE expires_at IS NULL") == "2"
     sql("UPDATE users SET session_version=session_version+1 WHERE username='writer'")
-    assert user.request("/submit.php", fields)[1].endswith("/auth/login.php")
+    status, _, page = user.request("/submit.php", fields)
+    assert status == 400 and 'data-i18n="error_form_expired"' in page
+    assert re.search(r'<option value="private"[^>]* selected>', page) and "original</textarea>" in page
     assert sql("SELECT COUNT(*) FROM entries") == "2"
     # Give only this synthetic session a known image challenge. The POST
     # still has to pass the real CSRF, rate-limit and CAPTCHA validators.

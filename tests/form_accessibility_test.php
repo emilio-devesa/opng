@@ -66,7 +66,7 @@ expect_form_a11y(
 $captcha = file_get_contents($root . '/src/includes/captcha.php');
 expect_form_a11y(
     is_string($captcha)
-        && str_contains($captcha, 'function captcha_render(string $image_src, ?string $error_id = null)')
+        && str_contains($captcha, 'function captcha_render(string $image_src, ?string $error_id = null, ?string $return = null)')
         && str_contains($captcha, 'aria-describedby="<?php echo $described_by; ?>"')
         && str_contains($captcha, 'aria-invalid="true"'),
     'the shared CAPTCHA can be associated with an inline error',
