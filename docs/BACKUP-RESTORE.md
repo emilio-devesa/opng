@@ -169,9 +169,9 @@ mysql opng_restore -e 'SELECT COUNT(*) FROM entries; SELECT MAX(version) FROM sc
 
 The restored schema must include `schema_migrations`, `storage_counters`
 (with `used_bytes` and `used_entries`), `users.used_bytes`, the MFA columns
-(`users.mfa_secret`, `mfa_enabled`, `mfa_enrolled_at`) and `mfa_recovery_codes`,
+(`users.mfa_secret`, `mfa_enabled`, `mfa_enrolled_at`, `mfa_last_step`) and `mfa_recovery_codes`,
 `api_tokens`, `entries.parent_id/root_id/depth/author_label`,
-`entries.visibility/expires_at/protection_hash/deleted_at`,
+`entries.visibility/expires_at/protection_hash/deleted_at/deleted_by`,
 `idx_entries_author`, `idx_entries_visibility`, `idx_entries_deleted`, the
 FULLTEXT index and all foreign keys. The dump includes the denormalized
 counters, so a normal restore keeps the quota and dashboard values consistent.

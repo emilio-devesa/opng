@@ -198,6 +198,21 @@ Configure the Phase 13 services before enabling them:
 
 ### From 1.4.x to 1.5
 
+- `0011_trash_actor_and_totp_step` adds `entries.deleted_by` and
+  `users.mfa_last_step`, and drops `idx_entries_date`, which `idx_entries_cursor`
+  already covers. MySQL and MariaDB rebuild `entries` for it, so keep the site in
+  maintenance mode: allow about as long as an `OPTIMIZE TABLE`, and free disk
+  space for another copy of the table. Threads already in the trash take their
+  author from the audit log.
+- **Every administrator needs a second factor.** Those who have none set it up
+  the next time they sign in, so set `OPNG_MFA_KEY` first (see
+  [Configure the application](INSTALL-CLASSIC.md#3-configure-the-application)).
+  Without the key only the lowest-id administrator is stopped, as before, and
+  the doctor fails. MFA can no longer be turned off, only moved to another
+  device.
+- An authentication code works once. Two confirmations in a row need two codes.
+- An author can no longer restore a thread that an administrator removed.
+- Resetting a forgotten password revokes the API tokens of the account.
 - `tools/restore.php` and `tools/migrate.php` now read the migration account from
   `OPNG_INSTALL_DB_USER`/`OPNG_INSTALL_DB_PASS`, like the installer. With the
   recommended DML-only runtime account they could not work before.
@@ -231,8 +246,7 @@ OPNG_PUBLIC_URL=https://paste.example.com php tools/doctor.php
 
 Fix every failure. Then verify:
 
-1. Sign in as an administrator; enroll MFA if this is the lowest-id
-   administrator.
+1. Sign in as an administrator and enroll MFA if the account has none yet.
 2. Load an existing paste and its **History** tab.
 3. Create a paste, reply, edit and delete a reply; restore it from the trash.
 4. Mark a paste unlisted/private, set an expiry and a password, and confirm the

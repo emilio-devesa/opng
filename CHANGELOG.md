@@ -12,6 +12,23 @@
 - **SEC-42:** `tools/backup.php` creates the dump readable only by its owner.
 - **SEC-43:** `tools/restore.php` always deletes its temporary credentials file, quotes special characters in the password, and never lets `~/.my.cnf` redirect the restore to another server.
 
+### Access, sessions and moderation
+- **Every administrator must set up a second factor** when signing in, not only the first one. If `OPNG_MFA_KEY` is missing the others can still sign in, and the doctor fails (OPS-02).
+- **SEC-45:** each authentication code works once.
+- **SEC-37:** second-factor attempts also have a limit per account, and an IPv6 `/64` counts as one client in every rate limit. Trusted proxies match however their IPv6 address is written.
+- **SEC-36/ROB-39:** showing a setup key requires the password. MFA can be moved to another device, and the previous one works until the new one is confirmed; it can no longer be turned off.
+- **SEC-32:** authors can restore the threads that they removed, but not the ones that an administrator removed.
+- **SEC-33:** trashed and expired pastes can no longer be edited from a form that was already open.
+- **SEC-34:** editing somebody else's paste is recorded in the audit log.
+- **SEC-35:** a revoked session loses its identity on the first request of every page.
+- **SEC-46:** resetting a password revokes the API tokens of the account, and changing it offers to do so.
+- **SEC-47:** the thread history lists only the entries that the visitor can open.
+- **SEC-38:** signing in and asking for a reset link take the same time for registered and unknown addresses; the reset message is sent after the response.
+- **SEC-39:** wrong CAPTCHAs no longer use up the reset attempts of somebody else's account.
+- **SEC-48/ROB-32:** registering a username that is taken, or that passes for an anonymous author or the staff, says that it is not available.
+- **PERF-22:** the redundant `idx_entries_date` index is gone.
+- The code that remembered the page to return to after signing in was removed: no page ever used it.
+
 ### Deployment
 - **OPS-07:** the container image starts under Docker with the documented `--read-only` and `--tmpfs` options. The unprivileged user could not write to the temporary file systems there, so the container stopped at once. Apple Container was not affected.
 - **ROB-38/OPS-04:** each web server profile is the only source of the security headers, so they are no longer duplicated, and a test compares the five copies. The Apache virtual host blocks internal files by itself, without `.htaccess`. Hidden-file rules allow `/.well-known/`, which certificate renewal needs.

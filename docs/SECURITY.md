@@ -120,10 +120,13 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
 - Administrator MFA uses TOTP (RFC 6238) and one-time recovery codes. The TOTP
   secret is encrypted at rest with AES-256-GCM under `OPNG_MFA_KEY` (base64,
   exactly 32 bytes); recovery codes are stored as SHA-256 hashes. Keep the key
-  outside database backups and rotate it only with a planned re-enrollment. The
-  lowest-id administrator must enroll on the next login; the doctor fails while
-  MFA is active without a valid key. Destructive actions require the password and
-  a TOTP/recovery code when MFA is enabled.
+  outside database backups and rotate it only with a planned re-enrollment.
+  Every administrator must enroll when signing in. Without a valid key, only the
+  lowest-id administrator is stopped, so that a missing key does not lock
+  everybody out, and the doctor fails. Destructive actions require the password
+  and a TOTP/recovery code when MFA is enabled.
+- Each TOTP code works once, as RFC 6238 requires: for a second action, wait for
+  the next code. Wrong codes have a budget per address and another per account.
 - Visibility is enforced server-side: `private` entries are readable only by the
   author and administrators, `unlisted` entries are reachable by link but stay
   out of the home listing for regular visitors, and expired entries disappear
@@ -133,8 +136,10 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
   thread root propagates those fields to the whole thread. Protection passwords
   use Argon2id when available and are never stored in clear.
 - Only the root owner or an administrator may move a thread to the trash,
-  including when the selected entry is a reply. Authors see their own
-  trashed threads; administrators can restore or purge any trashed thread. Purge
+  including when the selected entry is a reply. Authors can restore the threads
+  that they removed; the ones that an administrator removed are listed in their
+  trash, but only an administrator can restore them. Administrators can restore
+  or purge any trashed thread. Purge
   refuses live rows, keeps the `storage_counters → users → entries` lock order
   and releases counters only after the rows are physically deleted. The
   scheduled purge removes one thread per transaction, stops after a thread or
@@ -150,7 +155,9 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
   last admitted request, not every attempt, and is refreshed at most once per
   minute per token so rate-limited requests cannot amplify writes. Revocation is
   immediate and keeps the row for audit. Creating and revoking a token both
-  require the current password and, when enrolled, an MFA code. Create, list and
+  require the current password and, when enrolled, an MFA code. Resetting a
+  forgotten password revokes every token of the account; changing it offers to do
+  so. Create, list and
   revoke tokens from the account security page; administrators can review and
   revoke every token.
 - Protected-thread unlocks are tied to the authenticated identity. Signing in as
@@ -158,6 +165,12 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
   list, so an anonymous session cannot inherit a previous user's unlocks. Unlock
   attempts are limited per thread root and client IP, so replies share one
   budget.
+- Rate limits treat an IPv6 `/64` as one client, because a single connection
+  usually controls all of its addresses. The audit log keeps the hash of the
+  exact address.
+- Visitors cannot register names that pass for the site's staff (`admin`,
+  `root`, `support`...) or for an anonymous author (`Guest` in any of the six
+  languages). `tools/create_admin.php` is not restricted.
 
 ### Backups
 
@@ -232,6 +245,21 @@ login. Reloading the enrollment form keeps its setup key; cancelling or
 starting a new login generates a different key on the next enrollment.
 If two sessions confirm enrollment concurrently, only the first successful
 confirmation installs the factor and receives its recovery codes.
+
+Showing a setup key from **Account security**, whether to enroll or to move to
+another device, requires the password and, when MFA is active, a code. The
+previous device keeps working until the new one is confirmed, and the recovery
+codes are replaced at that moment.
+
+An administrator who loses both the device and the recovery codes needs
+somebody with access to the database. This statement makes OPNG ask for a new
+enrollment at the next sign-in, which still requires the password:
+
+```sql
+UPDATE users SET mfa_enabled = 0, mfa_secret = NULL, mfa_last_step = NULL,
+    session_version = session_version + 1
+WHERE username = 'the-administrator';
+```
 
 ## Paste expiry and trash
 

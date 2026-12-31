@@ -80,6 +80,19 @@ $mysql_dbname   = 'opng';
 ```
 
 Use a non-empty password. Never reuse the development/MAMP example values.
+
+Administrators sign in with a second factor, and its secrets are encrypted with
+`OPNG_MFA_KEY`. Generate the key once with `openssl rand -base64 32` and set it
+in the hosting panel or, if it cannot define environment variables, at the end
+of `src/config.php`:
+
+```php
+putenv('OPNG_MFA_KEY=the-generated-value');
+```
+
+Keep a copy of the key outside the server, apart from the database backups. If
+it is lost, every administrator has to enroll again.
+
 Optional settings are documented at the top of `src/config.example.php`:
 `OPNG_FORCE_HTTPS`, `OPNG_PUBLIC_URL`, `OPNG_TRUSTED_HOSTS`,
 `OPNG_TRUSTED_PROXIES`, `OPNG_STORAGE_QUOTA_BYTES`, `OPNG_DB_CONNECT_TIMEOUT`,
@@ -103,7 +116,7 @@ php tools/install.php
 The target database must already exist; the installer deliberately does not
 create or drop databases. It prints the applied migration versions and ends
 with the latest recorded migration version (currently
-`0010_users_reset_token_index`). If the host runs MySQL 8.4 or newer
+`0011_trash_actor_and_totp_step`). If the host runs MySQL 8.4 or newer
 and the legacy table names differ only by case, resolve them before running
 the installer; it aborts rather than deleting ambiguous data.
 
@@ -132,6 +145,10 @@ makes it safe in provisioning scripts. The command refuses to create a second
 administrator unless `--force` is explicit. Remove or protect
 `tools/create_admin.php` after setup.
 
+The first time that an administrator signs in, OPNG shows a QR code for an
+authenticator app and, once confirmed, ten recovery codes that are never shown
+again.
+
 Prefer the hidden prompt or `OPNG_ADMIN_PASSWORD` over passing the password on
 the command line. `--password=` is rejected unless `--allow-argv-password` is
 also present, because argv is visible in process listings and shell history.
@@ -144,8 +161,8 @@ OPNG_PUBLIC_URL=https://paste.example.com php tools/doctor.php
 
 It checks the configuration file, the runtime password, database connection,
 schema version, `display_errors`, development reset mode, leftover migration
-credentials, HTTPS, the public URL, recovery mail and whether the trash purge is
-running. Fix every `FAIL` and review the `WARN` entries before opening the site. With `--strict`, a missing
+credentials, HTTPS, the public URL, recovery mail, the MFA key and whether the
+trash purge is running. Fix every `FAIL` and review the `WARN` entries before opening the site. With `--strict`, a missing
 `OPNG_HASH_KEY` is also a failure.
 
 ## 7. Web server and PHP

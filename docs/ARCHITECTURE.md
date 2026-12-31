@@ -138,8 +138,10 @@ rely on `idx_audit_created (created_at, id)`.
   recovery-code table; `0008_entry_retention` adds visibility, expiry,
   protection and soft-delete columns plus their indexes; `0009_api_tokens` adds
   the hashed personal-token table; `0010_users_reset_token_index` indexes the
-  password-reset lookup. All of them check `information_schema` first and are
-  safe to replay.
+  password-reset lookup; `0011_trash_actor_and_totp_step` adds
+  `entries.deleted_by` (backfilled from the audit log) and `users.mfa_last_step`,
+  and drops the redundant `idx_entries_date`. All of them check
+  `information_schema` first and are safe to replay.
 - `DELIMITER` is a native-client command, not SQL. Do not put stored routines
   with embedded semicolons in a migration file; apply those with `mysql` or
   `mariadb` and document the manual step.
@@ -153,6 +155,20 @@ non-responsive MySQL server from exhausting the PHP-FPM worker pool (ROB-19).
 leave it unset unless it is above the slowest expected operation, such as a
 large admin backup.
 
+## Who is asking
+
+`current_viewer($db)` (`includes/account_role.php`) returns the id and role of
+the visitor. Call it after `db_connect()`, which is what revokes a stale
+session: reading `$_SESSION['user_id']` before connecting keeps a revoked
+identity for one more request.
+
+Two predicates decide what a query returns, both in `includes/entry_access.php`:
+`entry_listing_filter_sql()` for listings, and `entry_reachable_filter_sql()`
+for entries that the viewer could open by link, such as the thread history.
+
+Rate-limit keys use `rate_limit_client()` (an IPv6 `/64` is one client); the
+audit log hashes the exact `client_ip()`.
+
 ## Phase 13 components
 
 - **Mail and recovery** (`includes/mailer.php`, `mail_templates.php`,
@@ -165,16 +181,20 @@ large admin backup.
   simulation is loopback-only.
 - **MFA** (`includes/mfa.php`, `auth/mfa.php`, `auth/mfa_enroll.php`): RFC 6238
   TOTP, AES-256-GCM secret storage under `OPNG_MFA_KEY`, hashed one-time
-  recovery codes, mandatory enrollment for the lowest-id administrator and an
-  MFA challenge folded into destructive reauthentication. Enrollment, disable
-  and recovery-code replacement run in transactions.
+  recovery codes, mandatory enrollment for every administrator and an MFA
+  challenge folded into destructive reauthentication. `users.mfa_last_step`
+  holds the last accepted period; one conditional `UPDATE` accepts each code
+  once, also between simultaneous requests. Enrollment, device replacement and
+  recovery-code replacement run in transactions.
 - **Trash and retention** (`includes/trash.php`, `auth/trash*.php`,
   `admin/trash*.php`, `tools/trash_purge.php`): whole-thread soft delete,
   restore, an immediate administrator purge that refuses live rows, and a
   scheduled purge that removes one thread per transaction, releases the
   global/account counters only after the rows are deleted and resumes a large
   backlog across bounded runs. Counters stay charged while a thread is in the
-  trash.
+  trash. `entries.deleted_by` records who removed the thread: authors restore
+  only their own removals. It is not a foreign key, so deleting a moderator's
+  account does not hand the thread back to its author.
 - **Visibility and protection** (`includes/entry_access.php`, `src/unlock.php`):
   server-side public/unlisted/private checks, absolute expiry, Argon2id password
   protection and session unlock per thread root. Unlock attempts are rate
@@ -189,7 +209,9 @@ large admin backup.
   reuses the public visibility filter. v1 keeps offset pagination; v2 uses
   opaque date/id cursors (`meta.next_cursor`) and rejects offset. Both versions
   share the same per-token budget. Creating a token requires the current
-  password and, when enrolled, an MFA code, like revocation.
+  password and, when enrolled, an MFA code, like revocation. A password reset
+  revokes every token in the transaction that changes the password (`users`
+  first, then `api_tokens`).
 - **Observability** (`includes/logging.php`, `admin/audit.php`): single-line JSON
   logs with request IDs, an audit viewer with filters and a rate-limit/quota
   panel.
