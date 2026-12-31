@@ -18,6 +18,7 @@ require_once __DIR__ . '/mfa.php';
 require_once __DIR__ . '/external_backup.php';
 require_once __DIR__ . '/hashing.php';
 require_once __DIR__ . '/public_url.php';
+require_once __DIR__ . '/user_quota.php';
 
 const OPNG_DOCTOR_OK = 'ok';
 const OPNG_DOCTOR_WARN = 'warn';
@@ -86,13 +87,42 @@ function opng_doctor_https_state(?string $public_url): ?bool
 }
 
 /**
+ * Privileges that the web account does not need, from its SHOW GRANTS rows.
+ * Never print a row: MariaDB includes authentication data in it.
+ *
+ * @param list<string> $grants
+ * @return list<string>
+ */
+function opng_doctor_extra_privileges(array $grants): array
+{
+    $extra = [];
+    foreach ($grants as $grant) {
+        if (preg_match('/\AGRANT ([A-Z ,]+) ON (\S+) TO /', $grant, $match) !== 1) {
+            $extra[] = 'roles or privileges on single columns';
+            continue;
+        }
+        $privileges = array_diff(explode(', ', $match[1]), ['USAGE']);
+        if ($privileges !== [] && $match[2] === '*.*') {
+            $extra[] = 'access to every database';
+        }
+        array_push($extra, ...array_diff($privileges, ['SELECT', 'INSERT', 'UPDATE', 'DELETE']));
+        if (str_contains($grant, ' WITH GRANT OPTION')) {
+            $extra[] = 'GRANT OPTION';
+        }
+    }
+
+    return array_values(array_unique($extra));
+}
+
+/**
  * Run every deployment check.
  *
  * Context keys:
  *   php_version       string   runtime PHP version (defaults to PHP_VERSION)
+ *   extensions        list     loaded PHP extensions (defaults to the real ones)
  *   config_path       ?string  absolute path to config.php
- *   config_password   string   runtime database password (never printed)
- *   database          array    connected, server_info, current_schema, applied
+ *   config_password   ?string  runtime database password (never printed), or null without config.php
+ *   database          array    connected (null when it was not tried), server_info, current_schema, applied, grants
  *   migrations_dir    string   absolute path to database/migrations
  *   display_errors    string   effective display_errors value
  *   sapi              string   SAPI name (defaults to PHP_SAPI)
@@ -132,6 +162,17 @@ function opng_doctor_checks(array $context): array
             : "PHP {$php_version} is outside the supported range " . OPNG_PHP_REQUIREMENT . '.'
     );
 
+    $extensions = is_array($context['extensions'] ?? null) ? $context['extensions'] : get_loaded_extensions();
+    $missing = array_diff(OPNG_PHP_EXTENSIONS, array_map('strtolower', $extensions));
+    $results[] = opng_doctor_result(
+        'php_extensions',
+        'PHP extensions',
+        $missing === [] ? OPNG_DOCTOR_OK : OPNG_DOCTOR_FAIL,
+        $missing === []
+            ? 'The required extensions are loaded.'
+            : 'Missing: ' . implode(', ', $missing) . '. Check the web SAPI too; it can load other extensions.'
+    );
+
     // Configuration file: present, readable, and not writable by the web user.
     $config_path = $context['config_path'] ?? null;
     $config_status = OPNG_DOCTOR_OK;
@@ -152,10 +193,19 @@ function opng_doctor_checks(array $context): array
                     'src/config.php is writable by group or others (mode %04o); run chmod 600 src/config.php.',
                     $mode
                 );
-            } elseif (($mode & 0044) !== 0) {
+            } elseif (($mode & 0004) !== 0) {
                 $config_status = OPNG_DOCTOR_WARN;
                 $config_detail = sprintf(
-                    'src/config.php is readable by group or others (mode %04o); prefer chmod 600.',
+                    'src/config.php is readable by every account of the server (mode %04o); run chmod 600 src/config.php.',
+                    $mode
+                );
+            } elseif (($mode & 0040) !== 0 && is_writable($config_path)) {
+                // An account that reads the file through its group cannot write
+                // it. That is the right setup when PHP does not run as the owner.
+                $config_status = OPNG_DOCTOR_WARN;
+                $config_detail = sprintf(
+                    'src/config.php is readable by its group (mode %04o). Run chmod 600 src/config.php or, if the web '
+                    . 'server reads it through that group, run the doctor with the account of the web server.',
                     $mode
                 );
             }
@@ -164,34 +214,60 @@ function opng_doctor_checks(array $context): array
     $results[] = opng_doctor_result('config_file', 'Configuration file', $config_status, $config_detail);
 
     // Database password: the shipped example is empty on purpose.
-    $password = $context['config_password'] ?? '';
-    $results[] = opng_doctor_result(
-        'database_password',
-        'Database password',
-        is_string($password) && $password !== '' ? OPNG_DOCTOR_OK : OPNG_DOCTOR_FAIL,
-        is_string($password) && $password !== ''
-            ? 'A non-empty runtime database password is configured.'
-            : 'OPNG_DB_PASS (or $mysql_password) is empty; set a unique runtime password.'
-    );
+    $password = $context['config_password'] ?? null;
+    [$password_status, $password_detail] = match ($password) {
+        null => [OPNG_DOCTOR_SKIP, 'Skipped because src/config.php is missing.'],
+        '' => [OPNG_DOCTOR_FAIL, 'OPNG_DB_PASS (or $mysql_password) is empty; set a unique runtime password.'],
+        default => [OPNG_DOCTOR_OK, 'A non-empty runtime database password is configured.'],
+    };
+    $results[] = opng_doctor_result('database_password', 'Database password', $password_status, $password_detail);
 
-    // Database connectivity and schema version.
+    // Database connectivity, version, account and schema.
     $database = is_array($context['database'] ?? null) ? $context['database'] : [];
-    $connected = ($database['connected'] ?? false) === true;
+    $connected = ($database['connected'] ?? null) === true;
+    $server = (string) ($database['server_info'] ?? '');
+    [$connection_status, $connection_detail] = match (true) {
+        !array_key_exists('connected', $database) || $database['connected'] === null
+            => [OPNG_DOCTOR_SKIP, 'Skipped because src/config.php is missing.'],
+        !$connected
+            => [OPNG_DOCTOR_FAIL, 'The database connection failed; check the host, account and grants.'],
+        !opng_database_supported($server)
+            => [OPNG_DOCTOR_FAIL, "The database server {$server} is not supported; use " . opng_database_requirement() . '.'],
+        default => [OPNG_DOCTOR_OK, "Connected to {$server}."],
+    };
     $results[] = opng_doctor_result(
         'database_connection',
         'Database connection',
-        $connected ? OPNG_DOCTOR_OK : OPNG_DOCTOR_FAIL,
-        $connected
-            ? 'Connected to ' . (string) ($database['server_info'] ?? 'MySQL') . '.'
-            : 'The database connection failed; check the host, account and grants.'
+        $connection_status,
+        $connection_detail
     );
+
+    if ($connected && is_array($database['grants'] ?? null)) {
+        $extra = opng_doctor_extra_privileges($database['grants']);
+        $results[] = opng_doctor_result(
+            'database_account',
+            'Database account',
+            $extra === [] ? OPNG_DOCTOR_OK : OPNG_DOCTOR_WARN,
+            $extra === []
+                ? 'The web account can only read and write rows.'
+                : 'The web account has more privileges than it needs (' . implode(', ', $extra)
+                    . '); give it only SELECT, INSERT, UPDATE and DELETE on its database.'
+        );
+    } else {
+        $results[] = opng_doctor_result(
+            'database_account',
+            'Database account',
+            OPNG_DOCTOR_SKIP,
+            'Skipped because its privileges could not be read.'
+        );
+    }
 
     if (!$connected) {
         $results[] = opng_doctor_result(
             'schema_version',
             'Schema version',
             OPNG_DOCTOR_SKIP,
-            'Skipped because the database connection failed.'
+            'Skipped because there is no database connection.'
         );
     } else {
         $latest = opng_doctor_latest_migration((string) ($context['migrations_dir'] ?? ''));
@@ -347,8 +423,27 @@ function opng_doctor_checks(array $context): array
         );
     }
 
-    // A dump over the limit stops, so warn before the backups do (ROB-29).
+    // Guests can no longer publish before the quota is full (ROB-30).
     $text_bytes = $context['text_bytes'] ?? null;
+    if (is_int($text_bytes)) {
+        $quota_usage = (int) ($text_bytes / global_storage_quota_bytes() * 100);
+        $results[] = opng_doctor_result(
+            'storage_quota',
+            'Storage quota',
+            $quota_usage < OPNG_GUEST_QUOTA_PERCENT ? OPNG_DOCTOR_OK : OPNG_DOCTOR_WARN,
+            "The pastes use {$quota_usage}% of OPNG_STORAGE_QUOTA_BYTES."
+                . ($quota_usage < OPNG_GUEST_QUOTA_PERCENT ? '' : ' Guests cannot publish; free space or raise it.')
+        );
+    } else {
+        $results[] = opng_doctor_result(
+            'storage_quota',
+            'Storage quota',
+            OPNG_DOCTOR_SKIP,
+            'Skipped because the storage counter could not be read.'
+        );
+    }
+
+    // A dump over the limit stops, so warn before the backups do (ROB-29).
     if (!is_int($text_bytes)) {
         $results[] = opng_doctor_result(
             'backup_limit',

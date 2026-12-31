@@ -6,9 +6,10 @@
  *   php tools/doctor.php [--json] [--strict]
  *
  * - CLI only.
- * - Checks config.php, credentials, connection, schema version,
- *   display_errors, OPNG_DEV_RESET, installer credentials, HTTPS, the public
- *   URL, recovery mail and the trash purge schedule.
+ * - Checks PHP and its extensions, config.php, the database (version, account
+ *   and schema), display_errors, OPNG_DEV_RESET, installer credentials, HTTPS,
+ *   the public URL, recovery mail, the keys, the storage limits, the backups and
+ *   the trash purge schedule.
  * - Exits with code 1 on failures (or warnings with --strict). It changes nothing.
  * - With --strict, a missing OPNG_HASH_KEY is a failure rather than a warning.
  * - `--json` produces output suitable for a container entrypoint.
@@ -19,27 +20,23 @@ if (PHP_SAPI !== 'cli') {
     exit("This script can only be run from the command line.\n");
 }
 
-// PHP 8.5 may report register_argc_argv=Off while the CLI still defines
-// $argv; $_SERVER['argv'] is available in every CLI invocation.
-$argv = $_SERVER['argv'] ?? [];
+require __DIR__ . '/../src/includes/cli.php';
 
 $options = ['json' => false, 'strict' => false];
-foreach (array_slice($argv, 1) as $argument) {
+foreach (cli_arguments() as $argument) {
     if ($argument === '--json') {
         $options['json'] = true;
     } elseif ($argument === '--strict') {
         $options['strict'] = true;
-    } elseif ($argument === '--help' || $argument === '-h') {
-        echo "Usage: php tools/doctor.php [--json] [--strict]\n";
-        exit(0);
     } else {
-        fwrite(STDERR, "Unknown option: {$argument}\n");
-        fwrite(STDERR, "Usage: php tools/doctor.php [--json] [--strict]\n");
-        exit(2);
+        cli_reject($argument, 'php tools/doctor.php [--json] [--strict]');
     }
 }
 
-require __DIR__ . '/../src/config.php';
+$config_path = realpath(__DIR__ . '/../src/config.php') ?: null;
+if ($config_path !== null) {
+    require $config_path;
+}
 require_once __DIR__ . '/../src/includes/db_session.php';
 require __DIR__ . '/../src/includes/doctor.php';
 require __DIR__ . '/../src/includes/version.php';
@@ -47,8 +44,9 @@ require __DIR__ . '/../src/includes/trash.php';
 
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 
-$connected = false;
+$connected = null;
 $server_info = '';
+$grants = null;
 $current_schema = null;
 $applied = [];
 $admins = 0;
@@ -57,10 +55,15 @@ $trash_overdue = null;
 $text_bytes = null;
 
 try {
+    if ($config_path === null) {
+        throw new mysqli_sql_exception('There is no configuration to connect with.');
+    }
+    $connected = false;
     $db = new mysqli($mysql_server, $mysql_username, $mysql_password, $mysql_dbname);
     db_configure_session($db);
     $connected = true;
     $server_info = $db->server_info;
+    $grants = array_column($db->query('SHOW GRANTS')->fetch_all(), 0);
 
     try {
         $result = $db->query('SELECT version FROM schema_migrations ORDER BY version ASC');
@@ -113,8 +116,7 @@ try {
 
     $db->close();
 } catch (mysqli_sql_exception $exception) {
-    // The connection check reports the failure without echoing credentials.
-    $connected = false;
+    // The checks report the failure without echoing credentials.
 }
 
 $install_user = getenv('OPNG_INSTALL_DB_USER');
@@ -123,13 +125,14 @@ $install_creds = (is_string($install_user) && $install_user !== '')
     || (is_string($install_name) && $install_name !== '');
 
 $context = [
-    'config_path' => realpath(__DIR__ . '/../src/config.php') ?: null,
-    'config_password' => is_string($mysql_password) ? $mysql_password : '',
+    'config_path' => $config_path,
+    'config_password' => $config_path === null ? null : (string) $mysql_password,
     'database' => [
         'connected' => $connected,
         'server_info' => $server_info,
         'current_schema' => $current_schema,
         'applied' => $applied,
+        'grants' => $grants,
     ],
     'migrations_dir' => __DIR__ . '/../database/migrations',
     'display_errors' => (string) ini_get('display_errors'),

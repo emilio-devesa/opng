@@ -28,13 +28,18 @@ chmod($config, 0600);
 
 $base = [
     'php_version' => '8.3.36',
+    'extensions' => ['Core', 'ctype', 'dom', 'gd', 'mbstring', 'mysqli', 'openssl'],
     'config_path' => $config,
     'config_password' => 'not-the-example-password',
     'database' => [
         'connected' => true,
-        'server_info' => '8.0.36',
+        'server_info' => '8.4.13',
         'current_schema' => '0002_foreign_keys',
         'applied' => ['0001_baseline', '0002_foreign_keys'],
+        'grants' => [
+            'GRANT USAGE ON *.* TO `opng`@`%` IDENTIFIED BY PASSWORD \'*fixture\'',
+            'GRANT SELECT, INSERT, UPDATE, DELETE ON `opng`.* TO `opng`@`%`',
+        ],
     ],
     'migrations_dir' => $migrations,
     'display_errors' => '0',
@@ -60,7 +65,7 @@ expect_doctor(
     $summary[OPNG_DOCTOR_FAIL] === 0
         && $summary[OPNG_DOCTOR_WARN] === 0
         && $summary[OPNG_DOCTOR_SKIP] === 0
-        && count($results) === 17,
+        && count($results) === 20,
     'a healthy production context passes every check',
     $failures
 );
@@ -71,6 +76,9 @@ foreach ($results as $result) {
 }
 expect_doctor(
     ($by_id['php_version'] ?? null) === OPNG_DOCTOR_OK
+        && ($by_id['php_extensions'] ?? null) === OPNG_DOCTOR_OK
+        && ($by_id['database_account'] ?? null) === OPNG_DOCTOR_OK
+        && ($by_id['storage_quota'] ?? null) === OPNG_DOCTOR_OK
         && ($by_id['config_file'] ?? null) === OPNG_DOCTOR_OK
         && ($by_id['database_password'] ?? null) === OPNG_DOCTOR_OK
         && ($by_id['database_connection'] ?? null) === OPNG_DOCTOR_OK
@@ -93,14 +101,59 @@ expect_doctor(
 
 $cases = [
     'an unsupported PHP patch level fails' => [
-        array_replace($base, ['php_version' => '8.2.0']),
+        array_replace($base, ['php_version' => '8.4.26']),
         'php_version',
         OPNG_DOCTOR_FAIL,
     ],
-    'the PHP floor itself is supported' => [
-        array_replace($base, ['php_version' => '8.2.35']),
+    'a PHP branch without security support fails' => [
+        array_replace($base, ['php_version' => '8.2.40']),
+        'php_version',
+        OPNG_DOCTOR_FAIL,
+    ],
+    'the first supported patch of a later branch passes' => [
+        array_replace($base, ['php_version' => '8.5.12']),
         'php_version',
         OPNG_DOCTOR_OK,
+    ],
+    'a missing PHP extension fails' => [
+        array_replace($base, ['extensions' => ['ctype', 'dom', 'gd', 'mysqli', 'openssl']]),
+        'php_extensions',
+        OPNG_DOCTOR_FAIL,
+    ],
+    'MySQL 8.0 fails' => [
+        array_replace_recursive($base, ['database' => ['server_info' => '8.0.44-0ubuntu0.24.04.1']]),
+        'database_connection',
+        OPNG_DOCTOR_FAIL,
+    ],
+    'MariaDB 10 fails' => [
+        array_replace_recursive($base, ['database' => ['server_info' => '10.11.14-MariaDB-ubu2404']]),
+        'database_connection',
+        OPNG_DOCTOR_FAIL,
+    ],
+    'MariaDB 11 is supported' => [
+        array_replace_recursive($base, ['database' => ['server_info' => '11.8.10-MariaDB-ubu2404']]),
+        'database_connection',
+        OPNG_DOCTOR_OK,
+    ],
+    'an account that can change the schema is a warning' => [
+        array_replace_recursive($base, ['database' => ['grants' => [1 => 'GRANT ALL PRIVILEGES ON `opng`.* TO `opng`@`%`']]]),
+        'database_account',
+        OPNG_DOCTOR_WARN,
+    ],
+    'an account that can read other databases is a warning' => [
+        array_replace_recursive($base, ['database' => ['grants' => [1 => 'GRANT SELECT, INSERT, UPDATE, DELETE ON *.* TO `opng`@`%`']]]),
+        'database_account',
+        OPNG_DOCTOR_WARN,
+    ],
+    'an account that can grant its privileges is a warning' => [
+        array_replace_recursive($base, ['database' => ['grants' => [2 => 'GRANT SELECT ON `opng`.* TO `opng`@`%` WITH GRANT OPTION']]]),
+        'database_account',
+        OPNG_DOCTOR_WARN,
+    ],
+    'a quota that stops guests is a warning' => [
+        array_replace($base, ['text_bytes' => 9 * 1024 ** 3 + 1024 ** 2 * 300]),
+        'storage_quota',
+        OPNG_DOCTOR_WARN,
     ],
     'an empty database password fails' => [
         array_replace($base, ['config_password' => '']),
@@ -196,7 +249,7 @@ $cases = [
         array_replace($base, [
             'database' => [
                 'connected' => true,
-                'server_info' => '8.0.36',
+                'server_info' => '8.4.13',
                 'current_schema' => '0001_baseline',
                 'applied' => ['0001_baseline'],
             ],
@@ -208,7 +261,7 @@ $cases = [
         array_replace($base, [
             'database' => [
                 'connected' => true,
-                'server_info' => '8.0.36',
+                'server_info' => '8.4.13',
                 'current_schema' => '0002_foreign_keys',
                 'applied' => ['0001_baseline'],
             ],
@@ -273,8 +326,6 @@ putenv('OPNG_BACKUP_TARGET');
 putenv('OPNG_BACKUP_KEY');
 
 chmod($config, 0666);
-// PHP 8.2 keeps the previous fileperms() result in the stat cache, while
-// 8.3+ invalidates it on chmod(); clear it explicitly for both.
 clearstatcache(true, $config);
 $writable_statuses = [];
 foreach (opng_doctor_checks($base) as $result) {
@@ -285,17 +336,21 @@ expect_doctor(
     'a group/world-writable config.php fails the permission check',
     $failures
 );
-chmod($config, 0644);
-clearstatcache(true, $config);
-$mode_statuses = [];
-foreach (opng_doctor_checks($base) as $result) {
-    $mode_statuses[$result['id']] = $result['status'];
+foreach ([0644 => 'every account', 0640 => 'its group'] as $mode => $readers) {
+    chmod($config, $mode);
+    clearstatcache(true, $config);
+    $detail = '';
+    foreach (opng_doctor_checks($base) as $result) {
+        if ($result['id'] === 'config_file' && $result['status'] === OPNG_DOCTOR_WARN) {
+            $detail = $result['detail'];
+        }
+    }
+    expect_doctor(
+        str_contains($detail, "readable by {$readers}"),
+        "a config.php readable by {$readers} is reported as a warning",
+        $failures
+    );
 }
-expect_doctor(
-    ($mode_statuses['config_file'] ?? null) === OPNG_DOCTOR_WARN,
-    'a config.php readable by group/others is reported as a warning',
-    $failures
-);
 
 $missing_config = array_replace($base, ['config_path' => $temp . '/missing.php']);
 $missing_statuses = [];
@@ -340,6 +395,29 @@ expect_doctor(
     'leftover installer credentials are reported',
     $failures
 );
+
+// OPS-02: without src/config.php the tool stopped with a fatal error.
+$copy = $temp . '/copy';
+mkdir($copy);
+foreach (['src', 'tools', 'database'] as $directory) {
+    exec('cp -R ' . escapeshellarg("{$root}/{$directory}") . ' ' . escapeshellarg($copy));
+}
+if (is_file($copy . '/src/config.php')) {
+    unlink($copy . '/src/config.php');
+}
+exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($copy . '/tools/doctor.php') . ' --json', $output, $exit_code);
+$report = json_decode(implode("\n", $output), true);
+$statuses = array_column(is_array($report) ? $report['checks'] : [], 'status', 'id');
+expect_doctor(
+    $exit_code === 1
+        && ($statuses['config_file'] ?? null) === OPNG_DOCTOR_FAIL
+        && ($statuses['database_password'] ?? null) === OPNG_DOCTOR_SKIP
+        && ($statuses['database_connection'] ?? null) === OPNG_DOCTOR_SKIP
+        && ($statuses['schema_version'] ?? null) === OPNG_DOCTOR_SKIP,
+    'the tool explains that src/config.php is missing',
+    $failures
+);
+exec('rm -rf ' . escapeshellarg($copy));
 
 $summary = opng_doctor_summary([
     ['status' => OPNG_DOCTOR_OK],
