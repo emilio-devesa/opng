@@ -959,10 +959,11 @@ def main():
                     try:
                         check(site)
                         print(f"PASS: {label}")
-                    except AssertionError as error:
+                    except Exception as error:  # A missing form or text must not hide the scenarios after it.
                         failed.append(label)
                         lines = [frame.lineno for frame in traceback.extract_tb(error.__traceback__)[1:]]
-                        print(f"FAIL: {label}: {error} (lines {lines})")
+                        kind = "" if isinstance(error, AssertionError) else type(error).__name__ + " "
+                        print(f"FAIL: {label}: {kind}{error} (lines {lines})")
     finally:
         sql(f"DROP DATABASE `{database}`", False)
     if failed:
