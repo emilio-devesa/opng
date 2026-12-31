@@ -128,6 +128,7 @@ $has_protection = entry_requires_unlock($array);
 $csrf_token = csrf_token();
 $lang_attr = 'en';
 $page_title = $array['topic'];
+$noindex = $visibility_value !== 'public' || $has_protection;
 $base = '';
 // Messages arriving through ?msg= (for example after creating or editing the paste).
 $flash_message = http_string_parameter($_GET, 'msg', 128) ?? '';

@@ -114,6 +114,7 @@ if ($form_error_key !== '') {
 $lang_attr = 'en';
 $page_title = 'Protected entry';
 $page_title_i18n = 'unlock_title';
+$noindex = true;
 $base = '';
 require(__DIR__ . '/includes/layout_header.php');
 ?>

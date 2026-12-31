@@ -8,6 +8,7 @@ declare(strict_types=1);
 //   $page_title_i18n (string, optional catalog key for the document title)
 //   $base       (string, path prefix; '' under src/, '../' under admin/ and auth/)
 //   $show_search (bool, true in index.php to render the search form)
+//   $noindex     (bool, true for an entry that is not public)
 //   $logged_in   (bool, derived from the session; recomputed here for convenience)
 if (!isset($base)) {
     $base = '';
@@ -48,6 +49,11 @@ header('Permissions-Policy: geolocation=(), camera=(), microphone=()');
 header('Cross-Origin-Opener-Policy: same-origin');
 header('Cross-Origin-Resource-Policy: same-origin');
 header('X-Frame-Options: DENY');
+// Search engines must not list account pages, which live in subdirectories, nor
+// entries that are not public (SEC-51).
+if ($base !== '' || !empty($noindex)) {
+    header('X-Robots-Tag: noindex');
+}
 // Buffer the document so layout_footer.php can translate data-i18n nodes once,
 // before anything reaches the client (UX-04).
 ob_start();
@@ -61,6 +67,7 @@ ob_start();
     <meta name="referrer" content="no-referrer">
     <?php endif; ?>
     <title<?php echo $page_title_i18n_attribute . $page_title_prefix_attribute; ?>><?php echo htmlspecialchars($document_title, ENT_QUOTES, 'UTF-8'); ?></title>
+    <link rel="icon" href="<?php echo $base; ?>favicon.ico?v=<?php echo $asset_version; ?>">
     <link rel="stylesheet" href="<?php echo $base; ?>main.css?v=<?php echo $asset_version; ?>">
 </head>
 <body>
@@ -121,7 +128,7 @@ ob_start();
                 <input id="header-search" type="text" name="q" maxlength="255" aria-describedby="header-search-help" placeholder="Search by topic..." data-i18n-placeholder="search_placeholder" value="<?php echo htmlspecialchars($q ?? '', ENT_QUOTES, 'UTF-8'); ?>">
                 <button class="search-clear" type="button" aria-label="Clear search" title="Clear search" data-i18n-aria-label="search_clear" data-i18n-title="search_clear"<?php echo empty($q) ? ' hidden' : ''; ?>><?php echo opng_icon('close'); ?></button>
                 <button class="search-help-trigger" type="button" aria-label="Search help" title="Search help" aria-expanded="false" aria-controls="header-search-help" data-i18n-aria-label="search_help_label" data-i18n-title="search_help_label"><?php echo opng_icon('info'); ?></button>
-                <span id="header-search-help" class="search-help-tooltip" role="note" data-i18n="search_help">All words must match; word beginnings are supported. Short words or stopwords may be ignored.</span>
+                <span id="header-search-help" class="search-help-tooltip" role="note" data-i18n="search_help">All words must match; word beginnings are supported. Words that are too short or too common are not searched, and the results say which.</span>
             </div>
             <button type="submit" aria-label="Search" title="Search" data-i18n-aria-label="search" data-i18n-title="search"><?php echo opng_icon('search'); ?></button>
         </form>
