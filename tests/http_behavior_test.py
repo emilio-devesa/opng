@@ -251,6 +251,27 @@ def security_headers_reach_every_page(site):
 
 
 @scenario
+def reading_does_not_start_a_session(site):
+    """PERF-23: every page that a crawler visited left a session file behind."""
+    entry = site.paste(site.user("writer"))
+    reading = ["/index.php"] * 20 + [f"/view.php?id={entry}", "/view.php?id=missing", "/error.php", "/404.php"]
+    before = set(site.directory.glob("sess_*"))
+    for path in reading:
+        page = site.client().open(path)
+        assert "Set-Cookie" not in page.headers and "no-store" in page.headers["Cache-Control"], path
+    assert set(site.directory.glob("sess_*")) == before
+    # The forms still get one, and nothing is saved without its token.
+    count = "SELECT COUNT(*) FROM entries"
+    for path in ("/pastebin.php", f"/view.php?id={entry}&tab=reply"):
+        guest = site.client()
+        page, saved = guest.open(path), int(site.sql(count))
+        for token, expected in (("0" * 64, 0), (offered(page, "submit.php")["csrf_token"], 1)):
+            guest.submit(page, "submit.php", input_topic="guest", input_text="text", csrf_token=token,
+                         captcha_answer=site.solve_captcha(guest))
+            assert int(site.sql(count)) == saved + expected, (path, expected)
+
+
+@scenario
 def guests_can_reply(site):
     """ROB-24: the reply form must offer the CAPTCHA that submit.php requires."""
     owner, guest = site.user("writer"), site.client()
@@ -555,6 +576,19 @@ def the_dashboard_survives_and_reports_wrong_totals(site):
     finally:
         site.sql("DELETE FROM admin_metrics_cache; UPDATE storage_counters SET used_entries=(SELECT COUNT(*) FROM "
                  "entries), used_bytes=(SELECT SUM(OCTET_LENGTH(text)) FROM entries) WHERE counter_key='global'")
+
+
+@scenario
+def the_panel_offers_the_sample_data_only_if_it_can_be_loaded(site):
+    """HYG-20: published versions do not include the tool that the dialog asks to run."""
+    admin, tool = site.admin(), site.directory/"tools/seed.php"
+    assert "admin-backup-dialog" in (page := admin.open("/admin/admin.php").html) and "admin-seed-dialog" not in page
+    tool.parent.mkdir()
+    try:
+        tool.touch()
+        assert "admin-seed-dialog" in admin.open("/admin/admin.php").html
+    finally:
+        shutil.rmtree(tool.parent)
 
 
 @scenario

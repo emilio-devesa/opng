@@ -2,7 +2,7 @@
 
 require_once __DIR__ . '/bootstrap.php';
 // Listing with cursor pagination and FULLTEXT topic search.
-session_start_secured();
+session_resume_secured();
 require("includes/topic_search.php");
 require_once("includes/pagination_cursor.php");
 require_once("includes/account_role.php");

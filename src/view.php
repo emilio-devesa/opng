@@ -4,7 +4,7 @@ require_once __DIR__ . '/bootstrap.php';
 // Paste view.
 //   - "Edit" (real UPDATE): only visible to the author or an admin → update.php (U1)
 //   - "Reply" (creates a new RE: paste): always available → submit.php
-session_start_secured();
+session_resume_secured();
 require("includes/paste_permissions.php");
 require("includes/account_role.php");
 require("includes/thread.php");
@@ -123,7 +123,7 @@ $expires_at_value = is_string($array['expires_at'] ?? null) && $array['expires_a
     : null;
 $has_protection = entry_requires_unlock($array);
 
-$csrf_token = csrf_token();
+$csrf_token = $can_delete ? csrf_token() : '';
 $lang_attr = 'en';
 $page_title = $array['topic'];
 $noindex = $visibility_value !== 'public' || $has_protection;
@@ -164,6 +164,9 @@ if (!in_array($tab, $valid_tabs, true)) {
 }
 if ($tab === 'edit' && !$can_edit) { $tab = 'view'; }
 if ($tab === 'history' && !$has_relation) { $tab = 'view'; }
+if ($tab === 'edit' || $tab === 'reply') {
+    session_start_secured(); // for the form
+}
 
 $rules = [];
 if ($tab === 'edit' || $tab === 'reply') {

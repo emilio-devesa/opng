@@ -11,10 +11,53 @@ declare(strict_types=1);
 //   - use_strict_mode: PHP rejects session IDs it did not generate (anti-fixation)
 //   - idle and absolute expiry
 //
-// Usage: call session_start_secured() instead of session_start().
+// Usage: call session_start_secured() instead of session_start(), or
+// session_resume_secured() on a public page without forms.
 
 const OPNG_SESSION_IDLE_SECONDS = 1800;
 const OPNG_SESSION_ABSOLUTE_SECONDS = 43200;
+
+/**
+ * Trust the web server's HTTPS state only. Forwarded headers are client-
+ * controlled unless a separately configured trusted proxy validates them.
+ * OPNG_FORCE_HTTPS=1 marks the cookie Secure for TLS-terminating proxies
+ * that do not expose HTTPS to PHP; it does not redirect requests.
+ */
+function session_is_https(): bool
+{
+    return (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || ((string) ($_SERVER['SERVER_PORT'] ?? '') === '443')
+        || getenv('OPNG_FORCE_HTTPS') === '1';
+}
+
+/**
+ * `__Host-` requires Secure, Path=/ and no Domain, so it is only valid on
+ * HTTPS. Plain-HTTP development keeps the unprefixed name. PHP's session
+ * API has no Priority attribute; set `Priority=High` at the TLS proxy.
+ */
+function session_cookie_name(): string
+{
+    return session_is_https() ? '__Host-opng_session' : 'opng_session';
+}
+
+/**
+ * Use the visitor's session on a page that only reads it (PERF-23).
+ *
+ * Without the cookie there is nothing to read, and a new session would leave a
+ * file behind for every page that a crawler visits. A form needs a session for
+ * its CSRF token: call session_start_secured() before the page has any output.
+ */
+function session_resume_secured(): void
+{
+    if (isset($_COOKIE[session_cookie_name()])) {
+        session_start_secured();
+        return;
+    }
+
+    // The header that session_start() sends: the same address shows other
+    // content after signing in, so no cache may keep this copy.
+    header('Cache-Control: no-store, no-cache, must-revalidate');
+}
 
 /**
  * Configure PHP's session handler and start the session.
@@ -28,14 +71,6 @@ function session_start_secured(): void
     if (session_status() !== PHP_SESSION_NONE) {
         return; // already started
     }
-
-    // Trust the web server's HTTPS state only. Forwarded headers are client-
-    // controlled unless a separately configured trusted proxy validates them.
-    // OPNG_FORCE_HTTPS=1 marks the cookie Secure for TLS-terminating proxies
-    // that do not expose HTTPS to PHP; it does not redirect requests.
-    $is_https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-        || ((string) ($_SERVER['SERVER_PORT'] ?? '') === '443')
-        || getenv('OPNG_FORCE_HTTPS') === '1';
 
     ini_set('session.use_strict_mode', '1');
     ini_set('session.use_only_cookies', '1');
@@ -51,15 +86,12 @@ function session_start_secured(): void
         ini_set('session.sid_bits_per_character', '5');
     }
 
-    // `__Host-` requires Secure, Path=/ and no Domain, so it is only valid on
-    // HTTPS. Plain-HTTP development keeps the unprefixed name. PHP's session
-    // API has no Priority attribute; set `Priority=High` at the TLS proxy.
-    session_name($is_https ? '__Host-opng_session' : 'opng_session');
+    session_name(session_cookie_name());
 
     session_set_cookie_params([
         'lifetime' => 0,
         'path'     => '/',
-        'secure'   => $is_https,
+        'secure'   => session_is_https(),
         'httponly' => true,
         'samesite' => 'Lax',
     ]);
