@@ -56,7 +56,8 @@ COPY deploy/apple-container/healthcheck.sh /usr/local/bin/healthcheck.sh
 # pool listens on 9000.
 #
 # The code belongs to root: www-data can read it but not change it, even when
-# the container runs without --read-only.
+# the container runs without --read-only. COPY keeps the permissions of the
+# checkout, which only its owner can read after `umask 077`, so set them all.
 #
 # Docker mounts every --tmpfs as root, with the mode that its directory has in
 # the image: the ones that www-data needs must be writable by all, as /tmp is.
@@ -66,6 +67,10 @@ RUN rm -f /usr/local/etc/php-fpm.d/www.conf \
     && rm -f /var/www/opng/src/config.php /var/www/opng/tools/seed.php \
     && cp /var/www/opng/src/config.example.php /var/www/opng/src/config.php \
     && chmod 0755 /usr/local/bin/entrypoint.sh /usr/local/bin/healthcheck.sh \
+    && chmod 0644 /etc/nginx/nginx.conf /etc/supervisord.conf \
+        /usr/local/etc/php/conf.d/zz-opng.ini \
+        /usr/local/etc/php-fpm.d/zz-opng.conf \
+        /usr/local/lib/opng/check-runtime.php \
     && chmod -R u=rwX,go=rX /var/www/opng \
     && chown root:www-data /var/www/opng/src/config.php \
     && chmod 0640 /var/www/opng/src/config.php \

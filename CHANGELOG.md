@@ -80,6 +80,7 @@
 
 ### Deployment
 - **OPS-07:** the container image starts under Docker with the documented `--read-only` and `--tmpfs` options. The unprivileged user could not write to the temporary file systems there, so the container stopped at once. Apple Container was not affected.
+- **OPS-08:** the image starts whatever the permissions of the checkout that it is built from. With private files (`umask 077`), as the quick start of the website creates them, the application could not read its own configuration and the container stopped. The published images were not affected.
 - **ROB-38/OPS-04:** each web server profile is the only source of the security headers, so they are no longer duplicated, and a test compares the five copies. The Apache virtual host blocks internal files by itself, without `.htaccess`. Hidden-file rules allow `/.well-known/`, which certificate renewal needs.
 - **UX-24:** missing `.php` pages show the localized 404 document on Apache, Nginx and the container.
 - **PERF-20:** the container image compresses CSS, JavaScript, JSON and SVG.

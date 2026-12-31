@@ -11,8 +11,9 @@ CI runs it with Docker on `linux/amd64` and `linux/arm64`. Set
 `OPNG_TEST_CONTAINER_ENGINE=docker` to choose the engine, and `OPNG_TEST_IMAGE`
 to check an image that is already built.
 
-The test builds the current image and first starts it exactly as documented:
-as `www-data`, with a read-only root filesystem, tmpfs mounts and a DML-only
+The test builds the current image from a copy that only its owner can read, like
+a clone made with `umask 077`, and first starts it exactly as documented: as
+`www-data`, with a read-only root filesystem, tmpfs mounts and a DML-only
 database account. One migration is missing from that database, and the start must
 say so. Then it builds a disposable derivative with Apache, generates
 a loopback certificate, and provisions a fresh MariaDB database on a private

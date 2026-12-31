@@ -42,7 +42,11 @@ base=${OPNG_TEST_IMAGE:-}
 build=
 if [ -z "$base" ]; then
     base="$id:base"
-    "$engine" build -t "$base" -f deploy/apple-container/Containerfile . > "$d/build.log" 2>&1 &
+    # From a private copy, like a clone made with umask 077: the image must not
+    # depend on the permissions of the checkout (OPS-08).
+    mkdir "$d/context"
+    cp -R .containerignore .dockerignore database deploy src tools "$d/context"
+    "$engine" build -t "$base" -f "$d/context/deploy/apple-container/Containerfile" "$d/context" > "$d/build.log" 2>&1 &
     build=$!
 fi
 
