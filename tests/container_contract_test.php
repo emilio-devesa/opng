@@ -47,12 +47,13 @@ foreach ([
     'stop.sh',
     'backup.sh',
     'restore.sh',
+    'sources.sh',
     'opng.env.example',
 ] as $file) {
     expect_container(is_file($container . '/' . $file), "deploy/apple-container/{$file} exists", $failures);
 }
 
-foreach (['entrypoint.sh', 'healthcheck.sh', 'start.sh', 'stop.sh', 'backup.sh', 'restore.sh'] as $script) {
+foreach (['entrypoint.sh', 'healthcheck.sh', 'start.sh', 'stop.sh', 'backup.sh', 'restore.sh', 'sources.sh'] as $script) {
     expect_container(
         is_executable($container . '/' . $script),
         "deploy/apple-container/{$script} is executable",
@@ -356,7 +357,7 @@ expect_container(
 
 $sh = shell_exec('command -v sh 2>/dev/null');
 if (is_string($sh) && trim($sh) !== '') {
-    foreach (['entrypoint.sh', 'healthcheck.sh', 'start.sh', 'stop.sh', 'backup.sh', 'restore.sh'] as $script) {
+    foreach (['entrypoint.sh', 'healthcheck.sh', 'start.sh', 'stop.sh', 'backup.sh', 'restore.sh', 'sources.sh'] as $script) {
         $output = [];
         $exit_code = 0;
         exec(

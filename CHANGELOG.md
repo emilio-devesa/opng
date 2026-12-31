@@ -1,6 +1,10 @@
 # Open Pastebin NG - Changelog
 ============================
 
+## Unreleased
+
+- **OPS-10:** every release attaches the source code of the GPL, LGPL and MPL programs of the container image, with the Alpine recipes that built them. `deploy/apple-container/sources.sh` makes the same archive for any other image. Until now the guide only said where to find it, and Alpine does not keep a copy of every file.
+
 ## Version 1.5.1 (2026-12-31)
 
 This version completes the license notices. The application works like 1.5.0 and the database does not change.
