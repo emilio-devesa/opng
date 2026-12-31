@@ -15,18 +15,21 @@ function assert_value(mixed $expected, mixed $actual, string $message): void
     echo "PASS: {$message}\n";
 }
 
-assert_value(
-    '+hello* +world*',
-    topic_search_expression('hello, world'),
-    'full-text search requires each sanitized word and supports word prefixes'
-);
+// Only the server knows which words it indexes, so http_behavior_test.py covers
+// the searches that have words. The rest needs no connection.
+$offline = mysqli_init();
 assert_value(
     null,
-    topic_search_expression(str_repeat('x', OPNG_MAX_SEARCH_QUERY_BYTES + 1)),
+    topic_search_filter($offline, str_repeat('x', OPNG_MAX_SEARCH_QUERY_BYTES + 1)),
     'search query byte length is bounded'
 );
-assert_value(null, topic_search_expression('!@#$%'), 'punctuation-only searches are rejected');
-assert_value(null, topic_search_expression("\xFF"), 'invalid UTF-8 search input is rejected');
+assert_value(null, topic_search_filter($offline, "\xFF"), 'invalid UTF-8 search input is rejected');
+assert_value(
+    ['sql' => 'entries.topic LIKE ?', 'params' => ['!@#$\\%%'], 'ignored' => [], 'prefix' => true],
+    topic_search_filter($offline, '!@#$%'),
+    'a search without words finds the topics that begin with it'
+);
+assert_value('50\\%\\_\\\\%', db_like_prefix('50%_\\'), 'the beginning of a text has no wildcards');
 
 $cursor = ['id' => 'seed0059', 'date' => '2025-11-02 12:30:45'];
 $encoded_cursor = encode_entry_cursor($cursor);
@@ -99,7 +102,8 @@ assert_value(
     str_contains($v2_next_page['sql'], '(entries.date < ? OR (entries.date = ? AND entries.id < ?))'),
     'API v2 continues after the opaque cursor'
 );
-$v2_topic_page = api_v2_listing_query('+needle*', $cursor, 20);
+$needle = ['sql' => 'MATCH(entries.topic) AGAINST (? IN BOOLEAN MODE)', 'params' => ['+needle*']];
+$v2_topic_page = api_v2_listing_query($needle, $cursor, 20);
 assert_value(
     'ssssi',
     $v2_topic_page['types'],
@@ -187,7 +191,7 @@ assert_value(
     'the global listing no longer joins users because the author label is denormalized'
 );
 
-$filtered_listing = build_listing_query('+needle*', [
+$filtered_listing = build_listing_query($needle, [
     'sort' => 'topic',
     'order' => 'asc',
     'value' => 'Alpha',

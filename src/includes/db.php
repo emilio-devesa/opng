@@ -98,3 +98,11 @@ function database_connect(): ?mysqli
 {
     return db_connect();
 }
+
+/**
+ * LIKE pattern for the values that begin with a text, taken literally.
+ */
+function db_like_prefix(string $text): string
+{
+    return addcslashes($text, '\\%_') . '%';
+}

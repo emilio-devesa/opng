@@ -17,10 +17,6 @@ if (array_key_exists('q', $_GET) && http_string_parameter($_GET, 'q', OPNG_MAX_S
     opng_error_redirect('error_invalid_search');
 }
 $q = http_string_parameter($_GET, 'q', OPNG_MAX_SEARCH_QUERY_BYTES) ?? "";
-$search_expression = $q === '' ? null : topic_search_expression($q);
-if ($q !== '' && $search_expression === null) {
-    opng_error_redirect('error_invalid_search');
-}
 
 $sort_value = http_string_parameter($_GET, 'sort', 16, false);
 if (array_key_exists('sort', $_GET) && ($sort_value === null || entry_sort_expression($sort_value) === null)) {
@@ -66,20 +62,19 @@ if (!$db) {
 // Signed-in users see their own private entries and administrators see all.
 ['id' => $viewer_id, 'role' => $viewer_role] = current_viewer($db);
 
-$listing = build_listing_query(
-    $search_expression,
-    $cursor,
-    $direction,
-    $sort,
-    $sort_order,
-    $viewer_id,
-    $viewer_role
-);
-$list_sql = $listing['sql'];
-$params = $listing['params'];
+$search = null;
 $entries = [];
 try {
-    $stmt = $db->prepare($list_sql);
+    if ($q !== '') {
+        $search = topic_search_filter($db, $q);
+        if ($search === null) {
+            $db->close();
+            opng_error_redirect('error_invalid_search');
+        }
+    }
+    $listing = build_listing_query($search, $cursor, $direction, $sort, $sort_order, $viewer_id, $viewer_role);
+    $params = $listing['params'];
+    $stmt = $db->prepare($listing['sql']);
     $executed = $params === [] ? $stmt->execute() : $stmt->execute($params);
     if (!$executed) {
         throw new RuntimeException('Entry listing query failed.');
@@ -224,6 +219,11 @@ require(__DIR__ . "/includes/layout_header.php");
         </table>
     </div>
 
+    <?php
+    if ($search !== null) {
+        topic_search_notice_render($search, $q);
+    }
+    ?>
     <?php if ($entries === [] && $q !== ''): ?>
         <p data-i18n="no_results">No entries match your search.</p>
     <?php elseif ($entries === []): ?>

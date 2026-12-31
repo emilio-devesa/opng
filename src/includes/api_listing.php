@@ -12,19 +12,20 @@ require_once __DIR__ . '/pagination_cursor.php';
  * meta.next_cursor. The ordering matches the v1 listing (date DESC, id DESC),
  * so both versions use the same (date, id) index.
  *
+ * @param array{sql: string, params: list<string>}|null $search from topic_search_filter()
  * @param array{id: string, date: string}|null $cursor
  * @return array{sql: string, types: string, params: list<int|string>}
  */
-function api_v2_listing_query(?string $topic_expression, ?array $cursor, int $limit): array
+function api_v2_listing_query(?array $search, ?array $cursor, int $limit): array
 {
     $conditions = [entry_public_filter_sql('entries')];
     $params = [];
     $types = '';
 
-    if ($topic_expression !== null) {
-        $conditions[] = 'MATCH(entries.topic) AGAINST (? IN BOOLEAN MODE)';
-        $params[] = $topic_expression;
-        $types .= 's';
+    if ($search !== null) {
+        $conditions[] = $search['sql'];
+        array_push($params, ...$search['params']);
+        $types .= str_repeat('s', count($search['params']));
     }
 
     if ($cursor !== null) {
