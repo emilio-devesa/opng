@@ -248,7 +248,6 @@ for ($i = 0; $i < strlen($code); $i++) {
             9,
             16
         );
-        imagedestroy($tile);
         $x += random_int(26, 30);
     }
 }
@@ -275,8 +274,6 @@ for ($y = 0; $y < $height; $y++) {
         imagecopy($image, $source, 0, $y, -$offset, $y, $width + $offset, 1);
     }
 }
-imagedestroy($source);
 
 // --- Output -----------------------------------------------------------------
 imagepng($image);
-imagedestroy($image);

@@ -124,7 +124,6 @@ function restore_mysql_client(): ?string
         '/opt/homebrew/bin/',
         '/opt/homebrew/opt/mysql-client/bin/',
         '/Applications/MAMP/Library/bin/mysql80/bin/',
-        '/Applications/MAMP/Library/bin/mysql57/bin/',
         '/Applications/MAMP/Library/bin/',
     ];
     foreach (['mysql', 'mariadb'] as $candidate) {

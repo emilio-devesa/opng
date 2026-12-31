@@ -239,7 +239,7 @@ function link_legacy_validate_pair(mysqli $db, string $reply_id, string $parent_
 /**
  * Count descendants and the deepest relative level below one node.
  *
- * MySQL 5.7 has no recursive CTEs, so the traversal is a bounded PHP queue.
+ * The traversal is a bounded PHP queue.
  *
  * @return array{count: int, max_depth: int}
  */

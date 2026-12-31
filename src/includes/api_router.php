@@ -15,9 +15,7 @@ require_once __DIR__ . '/topic_search.php';
  * v1 keeps the original OFFSET contract. v2 uses opaque cursors and rejects
  * OFFSET. Both versions share bearer authentication, the read scope, the
  * per-token rate limit, the public visibility filter and the detail route.
- */
-
-/**
+ *
  * @param array<string, mixed> $payload
  */
 function api_respond(int $status, array $payload): never

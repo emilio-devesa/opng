@@ -14,7 +14,7 @@ if (!in_array($_SERVER["REQUEST_METHOD"], ["GET", "POST"], true)) {
 }
 
 $token_hash = null;
-$error_message = "";
+$error_message_key = '';
 $success_message = "";
 $show_form = false;
 $simulation_enabled = password_reset_simulation_enabled();
@@ -28,17 +28,17 @@ if ($_SERVER["REQUEST_METHOD"] === "GET" && !empty($_SESSION['reset_password_suc
     password_reset_session_clear();
     $success_message = "Password updated. You can now sign in.";
 } elseif (!$reset_available) {
-    $error_message = "Password resets are unavailable for this installation. Please contact the administrator.";
+    $error_message_key = 'reset_unavailable';
 } elseif ($_SERVER["REQUEST_METHOD"] === "GET") {
     $candidate = http_string_parameter($_GET, 'token', 64, false);
     if ($candidate !== null) {
         $token_hash = password_reset_token_hash($candidate);
         if ($token_hash === null) {
-            $error_message = "Invalid or expired reset link.";
+            $error_message_key = 'invalid_reset_link';
         } else {
             $db = database_connect();
             if (!$db) {
-                $error_message = "The password reset service is temporarily unavailable.";
+                $error_message_key = 'reset_service_unavailable';
             } else {
                 $stmt = null;
                 try {
@@ -50,7 +50,7 @@ if ($_SERVER["REQUEST_METHOD"] === "GET" && !empty($_SESSION['reset_password_suc
                     $result = $stmt->get_result();
                     if (!$result) {
                         error_log("OPNG reset_password.php: could not read token lookup result");
-                        $error_message = "The password reset service is temporarily unavailable.";
+                        $error_message_key = 'reset_service_unavailable';
                     } else {
                         $token_record = $result->fetch_assoc();
                         $result->free();
@@ -64,7 +64,7 @@ if ($_SERVER["REQUEST_METHOD"] === "GET" && !empty($_SESSION['reset_password_suc
                             header("Location: reset_password.php", true, 303);
                             exit;
                         }
-                        $error_message = "Invalid or expired reset link.";
+                        $error_message_key = 'invalid_reset_link';
                     }
                     $stmt->close();
                     $stmt = null;
@@ -73,7 +73,7 @@ if ($_SERVER["REQUEST_METHOD"] === "GET" && !empty($_SESSION['reset_password_suc
                     if ($stmt instanceof mysqli_stmt) {
                         $stmt->close();
                     }
-                    $error_message = "The password reset service is temporarily unavailable.";
+                    $error_message_key = 'reset_service_unavailable';
                 }
                 $db->close();
             }
@@ -84,14 +84,14 @@ if ($_SERVER["REQUEST_METHOD"] === "GET" && !empty($_SESSION['reset_password_suc
             $token_hash = $reset_session['token_hash'];
             $show_form = true;
         } else {
-            $error_message = "Invalid or expired reset link.";
+            $error_message_key = 'invalid_reset_link';
         }
     }
 } elseif ($_SERVER["REQUEST_METHOD"] === "POST") {
     if (!csrf_valid($_POST['csrf_token'] ?? null)) {
-        $error_message = "The request could not be validated. Please reload the page and try again.";
+        $error_message_key = 'request_invalid';
     } elseif (($password = http_string_parameter($_POST, 'password', 72, false)) === null) {
-        $error_message = "Invalid reset request.";
+        $error_message_key = 'invalid_reset_request';
     } else {
         // Only the short-lived session exchanged by the GET route is accepted
         // (ROB-17). A token posted by a legacy form is never stored: it would
@@ -100,15 +100,15 @@ if ($_SERVER["REQUEST_METHOD"] === "GET" && !empty($_SESSION['reset_password_suc
         $token_hash = $reset_session['token_hash'] ?? null;
 
         if ($token_hash === null) {
-            $error_message = "Invalid reset request.";
-        } elseif (($password_error = password_validation_error($password)) !== null) {
-            $error_message = $password_error;
+            $error_message_key = 'invalid_reset_request';
+        } elseif (password_validation_error($password) !== null) {
+            $error_message_key = 'password_policy';
             $show_form = true;
         } else {
             $reset_completed = false;
             $db = database_connect();
             if (!$db) {
-                $error_message = "The password reset service is temporarily unavailable.";
+                $error_message_key = 'reset_service_unavailable';
             } else {
                 $stmt = null;
                 try {
@@ -117,9 +117,9 @@ if ($_SERVER["REQUEST_METHOD"] === "GET" && !empty($_SESSION['reset_password_suc
                     // per-IP counter is the effective limit.
                     $limit_result = rate_limit_hit($db, 'reset_password', rate_limit_client(), 5, 3600);
                     if ($limit_result === RateLimitResult::Unavailable) {
-                        $error_message = "The password reset service is temporarily unavailable.";
+                        $error_message_key = 'reset_service_unavailable';
                     } elseif ($limit_result === RateLimitResult::Limited) {
-                        $error_message = "Too many password reset attempts. Please try again later.";
+                        $error_message_key = 'reset_rate_limit';
                     } else {
                         // Validate the token before calling password_hash():
                         // a forged token must never trigger an unauthenticated
@@ -139,7 +139,7 @@ if ($_SERVER["REQUEST_METHOD"] === "GET" && !empty($_SESSION['reset_password_suc
                         $stmt = null;
 
                         if ($token_record === null) {
-                            $error_message = "Invalid or expired reset link.";
+                            $error_message_key = 'invalid_reset_link';
                         } else {
                             $password_hash = password_hash($password, PASSWORD_DEFAULT);
                             $db->begin_transaction();
@@ -165,7 +165,7 @@ if ($_SERVER["REQUEST_METHOD"] === "GET" && !empty($_SESSION['reset_password_suc
                                     audit_log_record($db, $reset_user_id, 'api_token.revoke', 'all:' . $revoked_tokens);
                                 }
                             } else {
-                                $error_message = "Invalid or expired reset link.";
+                                $error_message_key = 'invalid_reset_link';
                             }
                         }
                     }
@@ -176,7 +176,7 @@ if ($_SERVER["REQUEST_METHOD"] === "GET" && !empty($_SESSION['reset_password_suc
                     }
                     // Closing the connection rolls the transaction back.
                     $reset_completed = false;
-                    $error_message = "The password reset service is temporarily unavailable.";
+                    $error_message_key = 'reset_service_unavailable';
                 }
                 $db->close();
             }
@@ -191,16 +191,6 @@ if ($_SERVER["REQUEST_METHOD"] === "GET" && !empty($_SESSION['reset_password_suc
         }
     }
 }
-$error_message_key = match ($error_message) {
-    "Password resets are unavailable for this installation. Please contact the administrator." => 'reset_unavailable',
-    "Invalid or expired reset link." => 'invalid_reset_link',
-    "The password reset service is temporarily unavailable." => 'reset_service_unavailable',
-    "Too many password reset attempts. Please try again later." => 'reset_rate_limit',
-    "The request could not be validated. Please reload the page and try again." => 'request_invalid',
-    "Invalid reset request." => 'invalid_reset_request',
-    "Choose a password between 12 and 72 bytes long." => 'password_policy',
-    default => '',
-};
 ?>
 <?php
 $lang_attr = 'en';
@@ -217,9 +207,9 @@ require(__DIR__ . '/../includes/layout_header.php');
         <p data-i18n="development_reset_notice">Development-only reset. This route works only on localhost while OPNG_DEV_RESET=1.</p>
     <?php endif; ?>
 
-    <?php if ($error_message !== ""): ?>
-        <p role="alert" id="form-error"<?php echo $error_message_key !== '' ? ' data-i18n="' . htmlspecialchars($error_message_key, ENT_QUOTES, 'UTF-8') . '"' : ''; ?>>
-            <?php echo htmlspecialchars($error_message, ENT_QUOTES, 'UTF-8'); ?>
+    <?php if ($error_message_key !== ''): ?>
+        <p role="alert" id="form-error" data-i18n="<?php echo htmlspecialchars($error_message_key, ENT_QUOTES, 'UTF-8'); ?>">
+            <?php echo htmlspecialchars(opng_t($error_message_key), ENT_QUOTES, 'UTF-8'); ?>
         </p>
     <?php endif; ?>
 

@@ -210,7 +210,6 @@ $required_i18n_keys = [
     'history_ancestor',
     'history_descendant',
     'history_author',
-    'history_date',
     'history_deleted_parent',
     'history_deleted_root_notice',
     'history_branch_graph',
@@ -220,8 +219,6 @@ $required_i18n_keys = [
     'history_large_thread',
     'history_load_more',
     'history_no_related',
-    'history_link_legacy',
-    'history_link_legacy_help',
     'history_entries',
     'history_list_title',
     'history_deleted_root',
@@ -295,9 +292,8 @@ expect_thread(
     && str_contains($legacy_tool, 'entry.link_legacy')
     && str_contains($legacy_tool, 'link_legacy_apply_position')
     && str_contains($legacy_tool, 'link_legacy_subtree_metrics')
-    && str_contains($legacy_tool, 'SET parent_id = ?, root_id = ?, depth = ?, visibility = ?')
-    && !str_contains($legacy_tool, 'WITH RECURSIVE'),
-    'the legacy linker is CLI-only, dry-run first, explicit-ID only and MySQL 5.7 compatible',
+    && str_contains($legacy_tool, 'SET parent_id = ?, root_id = ?, depth = ?, visibility = ?'),
+    'the legacy linker is CLI-only, dry-run first and explicit-ID only',
     $failures
 );
 

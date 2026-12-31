@@ -76,8 +76,6 @@ $required_keys = [
     'pagination',
     'reset_unavailable',
     'latest_entries',
-    'newer_entries',
-    'older_entries',
     'search_help',
     'storage_quota_notice',
     'error_invalid_cursor',
@@ -105,7 +103,6 @@ $required_keys = [
     'admin_delete_database_reason',
     'admin_download_backup',
     'admin_backup_warning',
-    'admin_user_confirm_action',
     'admin_metrics',
     'admin_metrics_total_pastes',
     'admin_metrics_total_users',
@@ -378,11 +375,17 @@ if (
     $failures[] = 'Language catalog caching or document-title prefix support is missing';
 }
 
-$highlighter = $root . '/src/assets/vendor/highlight.min.js';
-$license = $root . '/src/assets/vendor/HIGHLIGHT-LICENSE.txt';
-if (!is_file($highlighter) || filesize($highlighter) < 1000) {
-    $failures[] = 'Local Highlight.js bundle is missing or unexpectedly small';
+// HYG-22: an editor removed two blanks inside the PHP grammar, and nothing
+// noticed. These files only change with tools/build_vendor.sh.
+foreach ([
+    'highlight.min.js' => 'e268c3c0cd956ac2833d1561f31edde0157008f43e7d498bea4455913ea8343a',
+    'qrcode-generator.min.js' => '131010176b7d602f82549e2e6f7cb871f75e209f23484e9c196271bbb86178ae',
+] as $library => $checksum) {
+    if (hash_file('sha256', $root . '/src/assets/vendor/' . $library) !== $checksum) {
+        $failures[] = "{$library} is not the output of tools/build_vendor.sh";
+    }
 }
+$license = $root . '/src/assets/vendor/HIGHLIGHT-LICENSE.txt';
 $license_contents = is_file($license) ? file_get_contents($license) : false;
 if (!is_string($license_contents) || !str_contains($license_contents, 'BSD 3-Clause License')) {
     $failures[] = 'Highlight.js BSD-3-Clause license is missing';

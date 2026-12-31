@@ -40,9 +40,11 @@ expect_enumeration(
 );
 
 $request_reset = file_get_contents($root . '/src/auth/request_reset.php');
+$english = json_decode((string) file_get_contents($root . '/src/assets/lang/en.json'), true);
 expect_enumeration(
     is_string($request_reset)
-        && str_contains($request_reset, 'If an account exists for this address, a reset link has been generated.')
+        && substr_count($request_reset, "'reset_requested_sent'") === 3
+        && str_starts_with($english['reset_requested_sent'] ?? '', 'If an account exists for this address')
         && str_contains($request_reset, 'UPDATE users SET reset_token = reset_token WHERE id = 0'),
     'reset requests use a generic message and run the same update shape for unknown accounts',
     $failures
@@ -51,7 +53,7 @@ expect_enumeration(
 $reset_password = file_get_contents($root . '/src/auth/reset_password.php');
 expect_enumeration(
     is_string($reset_password)
-        && str_contains($reset_password, 'Invalid or expired reset link.')
+        && substr_count($reset_password, "'invalid_reset_link'") === 5
         && !str_contains($reset_password, 'No account'),
     'reset confirmation never states whether the account exists',
     $failures

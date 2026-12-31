@@ -229,12 +229,6 @@ body > h2 {
     text-align: center;
 }
 
-#Header {
-    max-width: 1080px;
-    margin: 0 auto;
-    padding: 1rem 1.25rem 0;
-}
-
 footer {
     width: 100%;
     padding: 1.5rem 1.25rem;
@@ -257,10 +251,6 @@ footer .footer-text a {
 
 footer .footer-text a:hover {
     text-decoration: underline;
-}
-
-footer .footer-version {
-    color: var(--muted);
 }
 
 /* ========================= */
@@ -1462,15 +1452,10 @@ legend {
 
 .admin-search-form {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     align-items: end;
     gap: 0.35rem 0.5rem;
     margin-bottom: 1.25rem !important;
-}
-
-.admin-search-form {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0.35rem 0.5rem;
 }
 
 .admin-search-form label {
@@ -1497,13 +1482,6 @@ legend {
     grid-column: 1 / -1;
     align-self: start;
     margin: 0 !important;
-}
-
-.admin-search-form > .admin-change-role-trigger,
-.admin-search-form > .admin-delete-user-trigger {
-    grid-row: 3;
-    justify-self: start;
-    margin-top: 0.35rem;
 }
 
 .admin-search-form label {
@@ -2074,9 +2052,7 @@ legend {
     .admin-search-form > .admin-input-wrap,
     .admin-search-form > button[type="submit"],
     .admin-search-form > .admin-entry-delete-trigger,
-    .admin-search-form > .admin-entry-delete-help,
-    .admin-search-form > .admin-change-role-trigger,
-    .admin-search-form > .admin-delete-user-trigger {
+    .admin-search-form > .admin-entry-delete-help {
         grid-row: auto;
         grid-column: auto;
     }

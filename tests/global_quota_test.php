@@ -48,7 +48,6 @@ foreach ([
     'global_quota_consume',
     'global_quota_zero',
     'global_quota_recount',
-    'global_entry_usage',
     'global_entry_consume',
     'user_quota_consume',
     'user_quota_zero_all',
@@ -79,7 +78,7 @@ assert_global_quota(
     is_string($submit)
         && str_contains($submit, 'global_quota_lock')
         && str_contains($submit, 'global_quota_consume')
-        && !str_contains($submit, 'global_storage_usage'),
+        && preg_match('/SELECT[^;]*SUM\(/', $submit) !== 1,
     'paste creation uses the transactional counter instead of SUM()'
 );
 assert_global_quota(

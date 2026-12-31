@@ -214,10 +214,6 @@ function client_ip(): string
 }
 
 /**
- * Read the current counter without recording a new attempt. Used to reject a
- * request before paying for bcrypt when the bucket is already exhausted.
- */
-/**
  * Hash a rate-limit key for one specific window.
  *
  * Including the window in the hash lets the table keep the current and the
@@ -249,6 +245,10 @@ function rate_limit_estimate(int $current_hits, int $previous_hits, int $window_
     return $current_hits + ($previous_hits * $previous_weight);
 }
 
+/**
+ * Read the current counter without recording a new attempt. Used to reject a
+ * request before paying for bcrypt when the bucket is already exhausted.
+ */
 function rate_limit_status(mysqli $db, string $action, string $key, int $limit, int $window): RateLimitResult
 {
     if ($limit < 1 || $window < 1 || $action === '' || strlen($action) > 32) {

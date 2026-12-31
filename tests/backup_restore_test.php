@@ -240,13 +240,12 @@ try {
     $dump_database = sql_backup_dump($db, $stream, 60, 64 * 1024 * 1024);
     rewind($stream);
     $dump = stream_get_contents($stream);
-    fclose($stream);
     if (!is_string($dump) || $dump === '') {
         backup_restore_fail('the dump is empty');
     }
     backup_restore_pass('the dump is generated from a consistent read-only snapshot');
-    $inventory = external_backup_snapshot_inventory($dump);
-    $verified = external_backup_verify_sql($admin, $dump, $inventory);
+    $inventory = external_backup_snapshot_inventory_from_stream($stream);
+    $verified = external_backup_verify_stream($admin, $stream, $inventory);
     if ($verified['tables'] !== count($tables) || $inventory['empty_cells'] !== 3) {
         backup_restore_fail('the snapshot inventory differs from the fixture');
     }
@@ -258,7 +257,7 @@ try {
             unset($wrong['empty_cells']);
         }
         try {
-            external_backup_verify_sql($admin, $dump, $wrong);
+            external_backup_verify_stream($admin, $stream, $wrong);
             backup_restore_fail("verification accepted a {$mismatch} mismatch");
         } catch (RuntimeException $exception) {
             if (!str_contains($exception->getMessage(), 'differ from the snapshot')) {
@@ -279,7 +278,10 @@ try {
     try {
         foreach (['sql', 'enc'] as $extension) {
             $file = $directory . '/fixture.' . $extension;
-            file_put_contents($file, $extension === 'enc' ? external_backup_encrypt($dump) : $dump);
+            file_put_contents($file, $extension === 'enc' ? '' : $dump);
+            if ($extension === 'enc') {
+                external_backup_encrypt_stream($stream, fopen($file, 'wb'));
+            }
             file_put_contents($file . '.sha256', hash('sha256', $dump) . '  ' . basename($file) . "\n");
             $report = external_backup_verify_file($file);
             if ($report !== $verified + ['encrypted' => $extension === 'enc']) {

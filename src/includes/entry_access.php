@@ -252,8 +252,7 @@ function entry_api_content_filter_sql(): string
 
 /**
  * Whether the account may see this entry at all (before the password check).
- */
-/**
+ *
  * @param array<string, mixed> $entry
  */
 function entry_visibility_allows(array $entry, ?int $userId, string $role): bool
@@ -281,8 +280,7 @@ function entry_requires_unlock(array $entry): bool
 
 /**
  * Root id used as the unlock key for a thread.
- */
-/**
+ *
  * @param array<string, mixed> $entry
  */
 function entry_thread_root_id(array $entry): string
@@ -338,8 +336,7 @@ function entry_clear_unlocked(): void
 
 /**
  * Combined access decision for a loaded entry.
- */
-/**
+ *
  * @param array<string, mixed> $entry
  */
 function entry_can_view(array $entry, ?int $userId, string $role): bool
