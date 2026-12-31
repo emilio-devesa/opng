@@ -15,6 +15,9 @@ that needs them, so the load order is explicit without repeating the same
 foundation list in every file. The legacy `src/database.php` wrapper was
 removed; `database_connect()` lives in `src/includes/db.php` and never runs DDL.
 
+The bootstrap also turns `HEAD` into `GET`, so an entry point only checks for
+`GET` and PHP leaves the body out (ROB-37).
+
 ## Global lock order
 
 Every web flow that writes more than one row takes InnoDB row locks in this
@@ -106,6 +109,25 @@ database.
   first branch, so it never duplicates a row.
 - Admin entry search still joins `users` when filtering by author prefix; that
   query is admin-only and benefits from the unique username index.
+- `topic_search_filter()` (`includes/topic_search.php`) is the only place that
+  turns a search into SQL, for the listing, the administrator search and both
+  API versions. A required word that InnoDB does not index makes a boolean
+  search find nothing, so the server is asked which words it indexes and the
+  others are left out (UX-16). Its stopword list is copied from the default of
+  InnoDB because reading it needs the `PROCESS` privilege; with a custom
+  `innodb_ft_server_stopword_table`, change `OPNG_SEARCH_STOPWORDS` too.
+
+## The paste editor
+
+`includes/paste_form.php` renders the form for new pastes, edits and replies,
+and shows it again when `submit.php` or `update.php` reject it (UX-15). A field
+that those scripts require must be there, and nowhere else.
+
+The edit form carries `entry_revision()`, a hash of everything that it can
+change. `update.php` compares it under the entry lock and answers 409 with the
+stored version when somebody saved in between (ROB-35). Text that the visitor
+could not read otherwise, because the thread got a password meanwhile, is not
+shown there either.
 
 ## Transaction boundaries
 
@@ -125,7 +147,11 @@ work on `root_id`. `thread_split_from_account()` therefore runs before the
 pastes of an account are deleted, and gives the surviving branches a root of
 their own (ROB-27). Any new path that deletes part of a thread must do the same.
 
-## Audit retention
+## Audit actions and retention
+
+`OPNG_AUDIT_ACTIONS` (`includes/audit_log.php`) lists every action. Its text is
+in the catalogs under the same name (`auth.login` is `audit_auth_login`), and a
+test fails when an action or a translation is missing.
 
 `audit_log_prune()` removes at most one bounded batch (1,000 rows by default)
 and is safe for the occasional request-time call. `audit_log_prune_all()` drains
@@ -229,9 +255,10 @@ audit log hashes the exact `client_ip()`.
   unlisted entries stay out of the listing except for administrators. Replies
   copy the parent's access fields; editing a root propagates them to the thread.
 - **API tokens** (`includes/api_tokens.php`, `src/api/v1/`, `src/api/v2/`):
-  SHA-256 token storage, `read`/`write` scopes, expiry, revocation, per-token
-  rate limits, throttled `last_used_at` after admission and a read-only API that
-  reuses the public visibility filter. v1 keeps offset pagination; v2 uses
+  SHA-256 token storage, expiry, revocation, per-token rate limits, throttled
+  `last_used_at` after admission and a read-only API that reuses the public
+  visibility filter. The table also accepts a `write` scope, but nothing uses it
+  and the page only creates `read` tokens. v1 keeps offset pagination; v2 uses
   opaque date/id cursors (`meta.next_cursor`) and rejects offset. Both versions
   share the same per-token budget. Creating a token requires the current
   password and, when enrolled, an MFA code, like revocation. A password reset
@@ -258,6 +285,13 @@ instead of emoji, and the code view offers a three-step font-size control that
 persists a CSS class in `localStorage`; `@media print` removes navigation and
 controls so pastes print cleanly.
 
+`dark-mode.js` runs right after the header, before the content is painted, and
+marks the document with `has-scripts`. Without that class `main.css` shows every
+`<dialog>` as part of the page, so its form works when scripts do not run
+(UX-17). A page must not be wider than a 320px screen: tables scroll inside
+`.table-scroll`, which is a named, focusable `<section>` when nothing inside it
+can take the focus (UX-14, UX-18). `tools/a11y_check.mjs` checks all of this.
+
 ## Regression coverage
 
 - `tests/lock_order_test.php`: source-level contract for the order above.
@@ -276,5 +310,8 @@ controls so pastes print cleanly.
   `tests/external_backup_test.php`, `tests/api_contract_test.php` and
   `tests/frontend_phase13_test.php` cover the Phase 13 helpers and frontend
   contracts without a database.
+- `tests/http_behavior_test.py` submits the forms that visitors receive to a real
+  server, on both database engines; `tests/paste_form_test.php` covers the editor
+  without a database.
 - `tests/trash_integration_test.php` and `tests/api_token_integration_test.php`
   exercise the trash/counter and token lifecycles on disposable schemas.

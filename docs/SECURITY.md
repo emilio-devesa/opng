@@ -137,6 +137,9 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
   inherit the parent's visibility, absolute expiry and protection hash; editing a
   thread root propagates those fields to the whole thread. Protection passwords
   use Argon2id when available and are never stored in clear.
+- Entries that are not public, protected entries and account pages send
+  `X-Robots-Tag: noindex`, so that a search engine that finds a link does not
+  list them. Whoever has the link of an unlisted entry can still read it.
 - Expiry hides a paste; it does not delete it. Administrators, SQL backups and
   the storage quota still include the text. Set `OPNG_EXPIRED_RETENTION_DAYS`
   to make the scheduled purge delete it; the form tells authors which of the two
@@ -155,7 +158,7 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
 - API tokens are shown once and stored as SHA-256 hashes. The v1 and v2 APIs
   require the `read` scope, list only public live entries, withhold
   password-protected bodies even from valid read tokens, apply a shared
-  per-token rate limit and never accept methods other than `GET`. v1 keeps
+  per-token rate limit and only accept `GET` and `HEAD`. v1 keeps
   offset pagination; v2 uses opaque date/id cursors that are position markers,
   not secrets, and rejects offset. `last_used_at` means the
   last admitted request, not every attempt, and is refreshed at most once per

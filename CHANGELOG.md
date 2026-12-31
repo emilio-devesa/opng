@@ -43,6 +43,28 @@
 - **SEC-49:** the log no longer keeps the text of the mail server's rejections, which often repeats the address. Recipients are identified with the `OPNG_HASH_KEY` hash.
 - **SEC-50:** the SMTP user and password are never sent without encryption, except to the same machine. `OPNG_MAIL_SMTP_VERIFY_PEER`, which had no effect, is gone: certificates are always verified.
 
+### Editing, search and administration
+- **UX-15:** when a paste, an edit or a reply is rejected (wrong CAPTCHA, expired session, a limit), the form comes back with the text, the topic and the options. Only the protection password must be typed again.
+- **ROB-35:** if somebody else changed a paste meanwhile, saving shows the stored version next to yours instead of overwriting it.
+- **ROB-34:** texts and topics that are too long, or that are not valid UTF-8, get the exact reason. Editing no longer removes a line break at the beginning of the text.
+- **UX-16:** the search leaves out the words that the database does not index, and says which. Before, a single short or common word made it find nothing, even with the exact title. If no word is left, it finds the topics that begin with the text. The administrator search and the API do the same.
+- **UX-17:** in the search results of the panel, each entry links to its page and has its own delete button, and users show their ID. A dialog no longer opens while the user ID is missing. Without JavaScript the forms of the dialogs are part of the page.
+- **UX-19:** every audited action has a readable name in the six languages, on both audit pages. The action filter is a list, and a username made of digits can be found.
+- **UX-21:** expired API tokens are shown as expired. The write permission, which never did anything, can no longer be chosen.
+- **UX-22:** the trash has pages; it stopped at 100 threads.
+- **UX-26:** the searches of the panel no longer offer a previous page on the first one.
+- **ROB-37:** `HEAD` requests get the same answer as `GET` instead of a 405.
+- **SEC-51:** unlisted, private and protected entries and the account pages ask search engines not to list them. There is a `robots.txt` and an icon.
+
+### Phones, accessibility and themes
+- **UX-14:** no page is wider than a phone screen. The header and the long buttons wrap, and tables scroll on their own.
+- **UX-18:** the code and the audit tables can be scrolled with the keyboard.
+- **UX-20:** the first visit follows the light or dark theme of the system. The theme and language controls work when the browser blocks local storage.
+- **UX-23:** the spoken CAPTCHA is read in the language of the page. Changing the challenge no longer reloads the form.
+- **UX-25:** copying works over plain HTTP. If the browser does not allow it, the code is selected and the message gives the keyboard shortcut.
+- **UX-27:** the command in the sample-data dialog can be read in the light theme.
+- **PERF-21:** the highlighter is downloaded once, with the version in its address, so an update does not leave the old one in the browser cache.
+
 ### Deployment
 - **OPS-07:** the container image starts under Docker with the documented `--read-only` and `--tmpfs` options. The unprivileged user could not write to the temporary file systems there, so the container stopped at once. Apple Container was not affected.
 - **ROB-38/OPS-04:** each web server profile is the only source of the security headers, so they are no longer duplicated, and a test compares the five copies. The Apache virtual host blocks internal files by itself, without `.htaccess`. Hidden-file rules allow `/.well-known/`, which certificate renewal needs.
@@ -55,7 +77,7 @@
 - **CI-03:** one pipeline publishes a version: tests, classic archives, container image and, only at the end, the GitHub Release with every file. `latest` never moves backwards. Run it again from a tag to rebuild that version; it replaces the manual *Release assets* workflow.
 - **CI-04:** CI builds and starts the image on `linux/amd64` and `linux/arm64`, and sends the same requests through Apache, Nginx and the container.
 - **CI-05:** external actions are pinned to a commit, only the publishing jobs get write permissions, and Dependabot proposes updates every month.
-- **HYG-18:** a new HTTP suite submits the forms exactly as visitors receive them.
+- **HYG-18:** a new HTTP suite submits the forms exactly as visitors receive them. The accessibility check also covers a phone, the editor, the searches and the audit log.
 
 ## Version 1.4.0 (2026-12-05)
 
