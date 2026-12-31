@@ -184,6 +184,17 @@ try {
         $result['code'] === 0 && is_file($encrypted) && is_file("{$encrypted}.sha256"),
         'tools/backup_external.php writes an encrypted backup and its sidecar'
     );
+    foreach (['backup.php' => ["{$directory}/limited.sql"], 'backup_external.php' => []] as $tool => $arguments) {
+        $before = scandir($directory);
+        $result = restore_tool_run($php($tool, ...$arguments), $runtime + [
+            'OPNG_BACKUP_MAX_BYTES' => '2000', 'OPNG_BACKUP_TARGET' => 'local', 'OPNG_BACKUP_DIR' => $directory,
+        ]);
+        restore_tool_assert(
+            $result['code'] === 1 && str_contains($result['err'], 'OPNG_BACKUP_MAX_BYTES')
+                && scandir($directory) === $before,
+            "tools/{$tool} says that the copy is over its limit and leaves no file"
+        );
+    }
     $truncated = "{$directory}/truncated.enc";
     file_put_contents($truncated, substr((string) file_get_contents($encrypted), 0, -9));
     file_put_contents("{$directory}/wrong.sha256", str_repeat('0', 64) . "  backup.sql\n");

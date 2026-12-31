@@ -412,6 +412,16 @@ foreach ([
     }
 }
 
+// The bundled libraries change between versions, so an upgrade copies them too (DOC-03).
+$upgrade_guide = (string) file_get_contents($root . '/docs/UPGRADING.md');
+expect_release(
+    preg_match('/^rsync (?:.*\\\\\n)+.*$/m', $upgrade_guide, $copy_command) === 1
+    && preg_match_all("/--exclude '([^']+)'/", $copy_command[0], $preserved) > 0
+    && $preserved[1] === ['src/config.php'],
+    'the upgrade guide replaces every file except src/config.php',
+    $failures
+);
+
 if ($failures !== []) {
     foreach ($failures as $failure) {
         fwrite(STDERR, "FAIL: {$failure}\n");
