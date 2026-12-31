@@ -62,7 +62,7 @@
 ### Phones, accessibility and themes
 - **UX-14:** no page is wider than a phone screen. The header and the long buttons wrap, and tables scroll on their own.
 - **UX-18:** the code and the audit tables can be scrolled with the keyboard.
-- **UX-20:** the first visit follows the light or dark theme of the system. The theme and language controls work when the browser blocks local storage.
+- **UX-20:** the first visit follows the light or dark theme of the system. The theme and language controls work when the browser blocks local storage. The theme no longer fades in: while it did, the text of a dark page could start dark and unreadable.
 - **UX-23:** the spoken CAPTCHA is read in the language of the page. Changing the challenge no longer reloads the form.
 - **UX-25:** copying works over plain HTTP. If the browser does not allow it, the code is selected and the message gives the keyboard shortcut.
 - **UX-27:** the command in the sample-data dialog can be read in the light theme.

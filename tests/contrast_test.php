@@ -175,6 +175,12 @@ foreach (['light' => $root, 'dark' => $dark + $root] as $theme_name => $theme) {
     }
 }
 
+// The text inherits the colour of the body. While it faded from one theme to the
+// other, a dark page began with dark text on its dark boxes (UX-20).
+if (preg_match('/^body \{[^}]*transition:/m', $css) === 1) {
+    $failures[] = 'The body fades between themes, so its text is unreadable meanwhile';
+}
+
 // Focus indicators must be solid, not a low-opacity accent tint.
 if (!str_contains($css, 'outline: 3px solid var(--focus-ring)')) {
     $failures[] = 'Focus outlines do not use the solid --focus-ring token';
