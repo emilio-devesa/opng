@@ -18,6 +18,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 require __DIR__ . '/../src/config.php';
+require_once __DIR__ . '/../src/includes/db_session.php';
 require __DIR__ . '/../src/includes/external_backup.php';
 require __DIR__ . '/../src/includes/audit_log.php';
 
@@ -51,7 +52,7 @@ try {
             . ($result['encrypted'] ? ' (encrypted)' : '') . ".\n";
     } else {
         $db = new mysqli($mysql_server, $mysql_username, $mysql_password, $mysql_dbname);
-        $db->set_charset('utf8mb4');
+        db_configure_session($db);
         $result = external_backup_run($db);
         audit_log_record($db, null, 'backup.external_cli', $result['name']);
         echo "Backup written: {$result['name']} ({$result['bytes']} bytes, sha256 {$result['checksum']}).\n";

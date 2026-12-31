@@ -12,6 +12,7 @@ declare(strict_types=1);
 const OPNG_API_TOKEN_PREFIX = 'opng_';
 const OPNG_API_TOKEN_SCOPES = ['read', 'write'];
 const OPNG_API_TOKEN_MAX_DAYS = 365;
+const OPNG_API_TOKEN_ACTIVE_SQL = 'revoked_at IS NULL AND (expires_at IS NULL OR expires_at > UTC_TIMESTAMP())';
 
 /**
  * @return array{clear: string, hash: string}
@@ -182,7 +183,7 @@ function api_token_count_active(mysqli $db, int $userId): int
 {
     $stmt = $db->prepare(
         'SELECT COUNT(*) AS total FROM api_tokens
-         WHERE user_id = ? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > UTC_TIMESTAMP())'
+         WHERE user_id = ? AND ' . OPNG_API_TOKEN_ACTIVE_SQL
     );
     if (!$stmt) {
         return 0;
@@ -252,11 +253,10 @@ function api_token_authenticate(mysqli $db, ?string $token): ?array
 
     $hash = hash('sha256', $token);
     $stmt = $db->prepare(
-        'SELECT tokens.id, tokens.user_id, tokens.scopes, tokens.expires_at, tokens.revoked_at,
-                users.username, users.role
+        'SELECT tokens.id, tokens.user_id, tokens.scopes, users.username, users.role
          FROM api_tokens tokens
          JOIN users ON users.id = tokens.user_id
-         WHERE tokens.token_hash = ? LIMIT 1'
+         WHERE tokens.token_hash = ? AND ' . OPNG_API_TOKEN_ACTIVE_SQL
     );
     if (!$stmt) {
         return null;
@@ -274,18 +274,6 @@ function api_token_authenticate(mysqli $db, ?string $token): ?array
     $stmt->close();
     if (!is_array($row)) {
         return null;
-    }
-    if (is_string($row['revoked_at'] ?? null) && $row['revoked_at'] !== '') {
-        return null;
-    }
-    if (is_string($row['expires_at'] ?? null) && $row['expires_at'] !== '') {
-        try {
-            if ((new DateTimeImmutable($row['expires_at']))->getTimestamp() <= time()) {
-                return null;
-            }
-        } catch (Exception) {
-            return null;
-        }
     }
 
     $tokenId = (int) $row['id'];

@@ -51,7 +51,7 @@ function decode_entry_cursor(mixed $value): ?array
         return null;
     }
 
-    $parsed_date = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $date);
+    $parsed_date = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $date, new DateTimeZone('UTC'));
     $date_errors = DateTimeImmutable::getLastErrors();
     if (
         $parsed_date === false

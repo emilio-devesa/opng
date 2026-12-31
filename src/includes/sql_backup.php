@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/db_session.php';
+
 /**
  * Raised when a dump would exceed the configured time or byte limit.
  */
@@ -90,6 +92,8 @@ function sql_backup_dump(
         }
     };
 
+    // TIMESTAMP columns are written in the time zone that the dump declares.
+    db_configure_session($db);
     $db->begin_transaction(MYSQLI_TRANS_START_READ_ONLY | MYSQLI_TRANS_START_WITH_CONSISTENT_SNAPSHOT);
 
     try {
@@ -133,6 +137,7 @@ function sql_backup_dump(
             . "--   mysql <target-database> < backup.sql\n"
             . "-- Importing it drops and recreates the listed tables.\n\n"
             . "SET NAMES utf8mb4;\n"
+            . "SET time_zone='+00:00';\n"
             . "SET FOREIGN_KEY_CHECKS=0;\n\n"
         );
 

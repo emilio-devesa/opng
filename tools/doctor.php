@@ -40,6 +40,7 @@ foreach (array_slice($argv, 1) as $argument) {
 }
 
 require __DIR__ . '/../src/config.php';
+require_once __DIR__ . '/../src/includes/db_session.php';
 require __DIR__ . '/../src/includes/doctor.php';
 require __DIR__ . '/../src/includes/version.php';
 require __DIR__ . '/../src/includes/trash.php';
@@ -56,7 +57,7 @@ $trash_overdue = null;
 
 try {
     $db = new mysqli($mysql_server, $mysql_username, $mysql_password, $mysql_dbname);
-    $db->set_charset('utf8mb4');
+    db_configure_session($db);
     $connected = true;
     $server_info = $db->server_info;
 

@@ -29,6 +29,9 @@
 - **PERF-22:** the redundant `idx_entries_date` index is gone.
 - The code that remembered the page to return to after signing in was removed: no page ever used it.
 
+### Data, expiry and backups
+- **ROB-31:** every date is stored and compared in UTC, whatever the time zone of the server, and shown in the time zone of each visitor. API tokens expire at the exact time, the trash keeps threads for the whole retention period, and SQL backups declare their time zone. `docs/UPGRADING.md` explains how to convert dates that earlier versions stored in local time.
+
 ### Deployment
 - **OPS-07:** the container image starts under Docker with the documented `--read-only` and `--tmpfs` options. The unprivileged user could not write to the temporary file systems there, so the container stopped at once. Apple Container was not affected.
 - **ROB-38/OPS-04:** each web server profile is the only source of the security headers, so they are no longer duplicated, and a test compares the five copies. The Apache virtual host blocks internal files by itself, without `.htaccess`. Hidden-file rules allow `/.well-known/`, which certificate renewal needs.

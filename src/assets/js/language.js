@@ -43,7 +43,26 @@
     localStorage.setItem("lang", savedLang);
     document.documentElement.lang = savedLang;
 
+    // Dates arrive in UTC. Show them in the visitor's time zone with the
+    // formats of opng_datetime_html(); without JavaScript they stay in UTC.
+    function localizeTimes(lang) {
+        document.querySelectorAll("time[datetime$='Z']").forEach(el => {
+            const date = new Date(el.dateTime);
+            const [year, month, day, hour, minute] = [
+                date.getFullYear(), date.getMonth() + 1, date.getDate(), date.getHours(), date.getMinutes()
+            ].map(part => String(part).padStart(2, "0"));
+            const calendar = {
+                de: `${day}.${month}.${year}`,
+                en: date.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" }),
+                zh: `${year}-${month}-${day}`
+            }[lang] || `${day}/${month}/${year}`;
+            el.textContent = `${calendar} ${hour}:${minute}`;
+        });
+    }
+
     document.addEventListener("DOMContentLoaded", function () {
+        localizeTimes(savedLang);
+
         const languageSelector = document.getElementById("language-selector");
         if (!languageSelector) return; // Avoid errors when the selector is absent
 
@@ -118,6 +137,7 @@
 
             // Load and apply the new translations
             loadTranslations(selectedLang);
+            localizeTimes(selectedLang);
         });
     });
 })();

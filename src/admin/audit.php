@@ -248,9 +248,9 @@ require(__DIR__ . '/../includes/layout_header.php');
         <input id="audit_action" name="action" type="text" maxlength="32" value="<?php echo htmlspecialchars($action_filter, ENT_QUOTES, 'UTF-8'); ?>">
         <label for="audit_actor" data-i18n="audit_actor">Actor (username or id):</label>
         <input id="audit_actor" name="actor" type="text" maxlength="50" value="<?php echo htmlspecialchars($actor_filter, ENT_QUOTES, 'UTF-8'); ?>">
-        <label for="audit_from" data-i18n="audit_from">From:</label>
+        <label for="audit_from" data-i18n="audit_from">From (UTC)</label>
         <input id="audit_from" name="from" type="date" value="<?php echo htmlspecialchars($from_filter, ENT_QUOTES, 'UTF-8'); ?>">
-        <label for="audit_to" data-i18n="audit_to">To:</label>
+        <label for="audit_to" data-i18n="audit_to">To (UTC)</label>
         <input id="audit_to" name="to" type="date" value="<?php echo htmlspecialchars($to_filter, ENT_QUOTES, 'UTF-8'); ?>">
         <button type="submit" data-i18n="audit_filter">Filter</button>
     </form>

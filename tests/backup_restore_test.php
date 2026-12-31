@@ -122,7 +122,7 @@ try {
     $created[] = $target;
 
     $db = new mysqli($host, $user, $password, $source, $port);
-    $db->set_charset('utf8mb4');
+    db_configure_session($db);
 
     $schema_sql = file_get_contents(__DIR__ . '/../database/schema.sql');
     if (!is_string($schema_sql)) {
@@ -326,6 +326,8 @@ try {
 
     $restore = new mysqli($host, $user, $password, $target, $port);
     $restore->set_charset('utf8mb4');
+    // The dump must not depend on the time zone of the target server (ROB-31).
+    $restore->query("SET time_zone = '-05:00'");
     foreach (schema_split_sql($dump) as $statement) {
         $restore->query($statement);
     }

@@ -168,8 +168,12 @@ try {
     trash_assert(trash_counter_state($db) === ['bytes' => 39, 'entries' => 4], 'counters start from the authoritative rows');
 
     trash_assert(trash_soft_delete_thread($db, 'trash-reply', $reply_id, 'user') === 0, 'reply owner cannot trash the thread');
+    $db->query("SET SESSION time_zone = '-05:00'");
     $updated = trash_soft_delete_thread($db, 'trash-reply', $owner_id, 'user');
     trash_assert($updated === 3, 'deleting a reply moves the whole thread to the trash');
+    $age = $db->query("SELECT TIMESTAMPDIFF(MINUTE, deleted_at, UTC_TIMESTAMP()) FROM entries WHERE id = 'trash-root'");
+    trash_assert((int) $age->fetch_row()[0] === 0, 'the retention period starts in UTC');
+    $db->query('SET SESSION time_zone = DEFAULT');
     $live = $db->query("SELECT deleted_at FROM entries WHERE id = 'live-root'")->fetch_assoc();
     trash_assert(is_array($live) && $live['deleted_at'] === null, 'unrelated threads stay live');
 

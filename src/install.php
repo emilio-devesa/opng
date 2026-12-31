@@ -7,6 +7,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 require __DIR__ . '/config.php';
+require __DIR__ . '/includes/db_session.php';
 require __DIR__ . '/includes/schema.php';
 $database_name = getenv('OPNG_DB_NAME') ?: $mysql_dbname;
 
@@ -228,7 +229,7 @@ try {
         $database_name,
         $migration_port
     );
-    $conn->set_charset('utf8mb4');
+    db_configure_session($conn);
 
     foreach ([
         'users' => 'Users',

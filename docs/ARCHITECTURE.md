@@ -155,6 +155,15 @@ non-responsive MySQL server from exhausting the PHP-FPM worker pool (ROB-19).
 leave it unset unless it is above the slowest expected operation, such as a
 large admin backup.
 
+## Dates
+
+Every stored date is UTC. `db_configure_session()` (`includes/db_session.php`)
+sets utf8mb4 and `time_zone = '+00:00'` on each connection, so `NOW()` and the
+column defaults agree with `UTC_TIMESTAMP()` whatever the time zone of the
+server; a test checks that no connection skips it (ROB-31). SQL dumps declare
+the same zone. Pages and the API send UTC, and `language.js` shows it in the
+time zone of the visitor.
+
 ## Who is asking
 
 `current_viewer($db)` (`includes/account_role.php`) returns the id and role of

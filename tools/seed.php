@@ -20,6 +20,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 require __DIR__ . '/../src/config.php';
+require_once __DIR__ . '/../src/includes/db_session.php';
 require __DIR__ . '/../src/includes/user_quota.php';
 
 $db = new mysqli($mysql_server, $mysql_username, $mysql_password, $mysql_dbname);
@@ -27,7 +28,7 @@ if ($db->connect_error) {
     fwrite(STDERR, "ERROR MySQL: " . $db->connect_error . "\n");
     exit(1);
 }
-$db->set_charset('utf8mb4');
+db_configure_session($db);
 
 // ---------------------------------------------------------------------------
 // Clean up previous seed data (only entries prefixed seed / @example.test)
@@ -550,7 +551,7 @@ function pick_language(string $topic): string
     return 'Plaintext';
 }
 
-$start = strtotime('-59 days 08:00:00');
+$start = strtotime('-59 days 08:00:00 UTC');
 $base_entries = []; // id, user_id, language, topic, text, date
 
 for ($i = 0; $i < 60; $i++) {
@@ -568,7 +569,7 @@ for ($i = 0; $i < 60; $i++) {
         $user_id = $normal_ids[$i % count($normal_ids)];
     }
 
-    $date = date('Y-m-d H:i:s', $start + $i * 86400 + ($i * 137) % 3600);
+    $date = gmdate('Y-m-d H:i:s', $start + $i * 86400 + ($i * 137) % 3600);
 
     $base_entries[] = [
         'id'           => sprintf('seed%04d', $i + 1),
@@ -625,7 +626,7 @@ foreach ($reply_texts as $k => $reply_text) {
         'language'     => $parent['language'],
         'topic'        => 'RE: ' . $parent['topic'],
         'text'         => "> " . $parent_first_line . "\n\n" . $reply_text,
-        'date'         => date('Y-m-d H:i:s', strtotime($parent['date']) + (2 + $k * 3) * 3600),
+        'date'         => gmdate('Y-m-d H:i:s', strtotime($parent['date'] . ' UTC') + (2 + $k * 3) * 3600),
     ];
 }
 

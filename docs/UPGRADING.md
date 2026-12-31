@@ -221,6 +221,29 @@ Configure the Phase 13 services before enabling them:
 - Check that `php tools/trash_purge.php` runs every day: earlier versions of the
   classic and container guides did not schedule it. The doctor now warns when
   trashed threads outlive their retention period.
+- **Dates are stored in UTC** and shown in the time zone of each visitor. Earlier
+  versions stored most of them in the time zone of the database server. If yours
+  is UTC (`SELECT NOW(), UTC_TIMESTAMP();` gives the same time twice), there is
+  nothing to do. Otherwise the older pastes and audit events keep their local
+  time, so they appear a few hours off. To convert them, run this **once** with
+  the runtime account, after the migrations and before you open the site again.
+  Take the backup first: a second run would move the dates twice.
+
+  ```sql
+  START TRANSACTION;
+  UPDATE entries SET
+      date = CONVERT_TZ(date, @@global.time_zone, '+00:00'),
+      deleted_at = CONVERT_TZ(deleted_at, @@global.time_zone, '+00:00');
+  UPDATE audit_log SET created_at = CONVERT_TZ(created_at, @@global.time_zone, '+00:00');
+  UPDATE api_tokens SET
+      created_at = CONVERT_TZ(created_at, @@global.time_zone, '+00:00'),
+      last_used_at = CONVERT_TZ(last_used_at, @@global.time_zone, '+00:00'),
+      revoked_at = CONVERT_TZ(revoked_at, @@global.time_zone, '+00:00');
+  COMMIT;
+  ```
+
+  Do not convert `entries.expires_at` or `api_tokens.expires_at`, which were
+  already UTC, nor `users.created_at`, which the server converts by itself.
 - Copy the web server profile of `deploy/` that you use. Security headers are no
   longer sent twice, the Apache virtual host blocks internal files by itself,
   and hidden-file rules allow `/.well-known/` for certificate renewal.

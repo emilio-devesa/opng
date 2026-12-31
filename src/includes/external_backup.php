@@ -15,6 +15,7 @@ declare(strict_types=1);
 // Local backups have a SHA-256 sidecar. Only an explicitly configured
 // disposable verifier server may import SQL; runtime needs no extra grants.
 
+require_once __DIR__ . '/db_session.php';
 require_once __DIR__ . '/sql_backup.php';
 require_once __DIR__ . '/schema.php';
 require_once __DIR__ . '/logging.php';
@@ -847,7 +848,7 @@ function external_backup_verify_file(string $path): array
         }
         $db = new mysqli($host, $user, $password, null, $port);
         try {
-            $db->set_charset('utf8mb4');
+            db_configure_session($db);
             $result = external_backup_verify_stream($db, $plain, $inventory);
         } finally {
             $db->close();

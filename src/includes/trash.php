@@ -71,7 +71,7 @@ function trash_soft_delete_thread(mysqli $db, string $entryId, int $actorId, str
     $stmt = $db->prepare(
         "UPDATE entries member
          LEFT JOIN entries root ON root.id = ?
-         SET member.deleted_at = NOW(), member.deleted_by = ?
+         SET member.deleted_at = UTC_TIMESTAMP(), member.deleted_by = ?
          WHERE (member.id = ? OR member.root_id = ?) AND member.deleted_at IS NULL
            AND (? = 'admin' OR (? = 'user' AND root.user_id = ?))"
     );

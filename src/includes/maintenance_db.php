@@ -11,6 +11,8 @@ declare(strict_types=1);
 // works on single-account development installations; the missing privileges are
 // reported before any existing table is touched.
 
+require_once __DIR__ . '/db_session.php';
+
 /**
  * Split the server notations accepted by mysqli: "host", "host:port" or an
  * absolute socket path.
@@ -83,7 +85,7 @@ function maintenance_db_connect(array $settings, string $database): mysqli
         $settings['port'],
         $settings['socket']
     );
-    $db->set_charset('utf8mb4');
+    db_configure_session($db);
 
     return $db;
 }

@@ -7,6 +7,7 @@ declare(strict_types=1);
 // Database and table creation live in src/install.php.
 
 require_once(__DIR__ . '/session.php');
+require_once(__DIR__ . '/db_session.php');
 
 // ER_DUP_ENTRY: a unique index rejected the row.
 const OPNG_MYSQL_DUPLICATE_KEY = 1062;
@@ -62,7 +63,7 @@ function db_connect(): ?mysqli
             $conn->options(MYSQLI_OPT_READ_TIMEOUT, $read_timeout);
         }
         $conn->real_connect($mysql_server, $mysql_username, $mysql_password, $mysql_dbname);
-        $conn->set_charset('utf8mb4');
+        db_configure_session($conn);
 
         // Validate the authenticated session against the database on every
         // request that opens a connection (SEC-02/ROB-04). A stale session

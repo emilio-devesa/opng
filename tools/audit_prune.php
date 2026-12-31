@@ -18,6 +18,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 require __DIR__ . '/../src/config.php';
+require_once __DIR__ . '/../src/includes/db_session.php';
 require __DIR__ . '/../src/includes/audit_log.php';
 
 $days = null;
@@ -33,7 +34,7 @@ mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 
 try {
     $db = new mysqli($mysql_server, $mysql_username, $mysql_password, $mysql_dbname);
-    $db->set_charset('utf8mb4');
+    db_configure_session($db);
     $deleted = audit_log_prune_all($db, $days);
     $db->close();
     echo "Deleted {$deleted} audit-log row(s).\n";

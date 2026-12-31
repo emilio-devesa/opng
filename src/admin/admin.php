@@ -559,7 +559,7 @@ require(__DIR__ . "/../includes/layout_header.php");
                 <input id="entry_author" name="entry_author" type="text" maxlength="50" value="<?php echo htmlspecialchars($entry_author, ENT_QUOTES, 'UTF-8'); ?>">
                 <button class="admin-field-clear" type="button" aria-label="Clear field" title="Clear field" data-i18n-aria-label="admin_clear_field" data-i18n-title="admin_clear_field" hidden>×</button>
             </div>
-            <label for="entry_date" data-i18n="admin_entry_date">Date:</label>
+            <label for="entry_date" data-i18n="admin_entry_date">Date (UTC):</label>
             <div class="admin-input-wrap">
                 <input id="entry_date" name="entry_date" type="date" value="<?php echo htmlspecialchars($entry_date, ENT_QUOTES, 'UTF-8'); ?>">
                 <button class="admin-field-clear" type="button" aria-label="Clear field" title="Clear field" data-i18n-aria-label="admin_clear_field" data-i18n-title="admin_clear_field" hidden>×</button>
@@ -642,7 +642,7 @@ require(__DIR__ . "/../includes/layout_header.php");
                 <input id="user_query" name="user_query" type="text" maxlength="100" value="<?php echo htmlspecialchars($user_query, ENT_QUOTES, 'UTF-8'); ?>">
                 <button class="admin-field-clear" type="button" aria-label="Clear field" title="Clear field" data-i18n-aria-label="admin_clear_field" data-i18n-title="admin_clear_field" hidden>×</button>
             </div>
-            <label for="user_date" data-i18n="admin_user_date">Registration date:</label>
+            <label for="user_date" data-i18n="admin_user_date">Registration date (UTC):</label>
             <div class="admin-input-wrap">
                 <input id="user_date" name="user_date" type="date" value="<?php echo htmlspecialchars($user_date, ENT_QUOTES, 'UTF-8'); ?>">
                 <button class="admin-field-clear" type="button" aria-label="Clear field" title="Clear field" data-i18n-aria-label="admin_clear_field" data-i18n-title="admin_clear_field" hidden>×</button>
@@ -660,7 +660,7 @@ require(__DIR__ . "/../includes/layout_header.php");
                         <thead><tr>
                             <th scope="col" data-i18n="username">Username</th>
                             <th scope="col" data-i18n="email">Email</th>
-                            <th scope="col" data-i18n="admin_user_date">Registration date:</th>
+                            <th scope="col" data-i18n="admin_user_registered">Registered</th>
                             <th scope="col" data-i18n="admin_role">Role</th>
                             <th scope="col"><span class="visually-hidden" data-i18n="admin_select">Select</span></th>
                         </tr></thead>

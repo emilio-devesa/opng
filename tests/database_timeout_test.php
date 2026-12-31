@@ -73,6 +73,33 @@ timeout_expect(
     $failures
 );
 
+// Every connection stores dates in UTC, whatever the server's time zone (ROB-31).
+$connections = 0;
+$unconfigured = [];
+foreach (['src', 'tools'] as $directory) {
+    $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(
+        dirname(__DIR__) . '/' . $directory,
+        FilesystemIterator::SKIP_DOTS
+    ));
+    foreach ($files as $file) {
+        $source = $file->getExtension() === 'php' ? (string) file_get_contents($file->getPathname()) : '';
+        if (preg_match('/= new mysqli\(|->real_connect\(/', $source) === 1) {
+            $connections++;
+            if (!str_contains($source, 'db_configure_session(')) {
+                $unconfigured[] = $file->getFilename();
+            }
+        }
+        if ($file->getFilename() !== 'db_session.php' && str_contains($source, 'set_charset(')) {
+            $unconfigured[] = $file->getFilename();
+        }
+    }
+}
+timeout_expect(
+    $connections > 10 && $unconfigured === [],
+    'every connection must use db_configure_session(): ' . implode(', ', $unconfigured),
+    $failures
+);
+
 $config_example = file_get_contents(__DIR__ . '/../src/config.example.php');
 timeout_expect(
     is_string($config_example)
@@ -89,4 +116,4 @@ if ($failures !== []) {
     exit(1);
 }
 
-echo "Database timeout contracts passed: connect and optional read timeouts are configurable.\n";
+echo "Database timeout contracts passed: timeouts are configurable and every session uses utf8mb4 and UTC.\n";
