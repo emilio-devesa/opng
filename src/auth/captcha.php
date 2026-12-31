@@ -54,7 +54,7 @@ if ($mode === 'text' || $mode === 'image') {
             header('Retry-After: 30');
             exit;
         }
-        $limit = rate_limit_hit($db, 'captcha_text', client_ip(), 30, 300);
+        $limit = rate_limit_hit($db, 'captcha_text', rate_limit_client(), 30, 300);
         $db->close();
         if ($limit === RateLimitResult::Unavailable) {
             http_response_code(503);
@@ -87,7 +87,7 @@ if (!$db) {
     header('Retry-After: 30');
     exit;
 }
-$limit = rate_limit_hit($db, 'captcha', client_ip(), 120, 300);
+$limit = rate_limit_hit($db, 'captcha', rate_limit_client(), 120, 300);
 $db->close();
 if ($limit === RateLimitResult::Unavailable) {
     http_response_code(503);
@@ -248,7 +248,6 @@ for ($i = 0; $i < strlen($code); $i++) {
             9,
             16
         );
-        imagedestroy($tile);
         $x += random_int(26, 30);
     }
 }
@@ -275,8 +274,6 @@ for ($y = 0; $y < $height; $y++) {
         imagecopy($image, $source, 0, $y, -$offset, $y, $width + $offset, 1);
     }
 }
-imagedestroy($source);
 
 // --- Output -----------------------------------------------------------------
 imagepng($image);
-imagedestroy($image);

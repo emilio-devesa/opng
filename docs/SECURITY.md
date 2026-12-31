@@ -19,24 +19,27 @@ no bug bounty.
 
 ## Supported versions
 
-Security fixes target the latest `1.3.x` release. Older 0.x/0.9/1.0/1.1/1.2
-deployments should upgrade using [UPGRADING.md](UPGRADING.md).
+Only the latest release gets security fixes. Upgrade older installations with
+[UPGRADING.md](UPGRADING.md).
 
 ## Deployment checklist
 
 ### Files and document root
 
 - Document root is `src/`, never the package root.
-- `src/config.php` exists only on the server, mode `0600`/`0640`, owned by the
-  web user. It is never committed and never packaged.
+- `src/config.php` exists only on the server. Use mode `0600` when PHP runs with
+  the account that owns the files, and `0640` with the group of the web server
+  otherwise. It is never committed and never packaged.
 - `tools/`, `database/`, `docs/`, `tests/`, `.git/`, `composer.*` and
   `phpstan.neon` are outside the document root and additionally denied by
   `src/.htaccess`/Nginx.
 - Directories are not listable (`Options -Indexes`).
 - Responses send a strict same-origin CSP (including `form-action 'self'`),
   `Permissions-Policy`, `Cross-Origin-Opener-Policy`,
-  `Cross-Origin-Resource-Policy` and `X-Frame-Options: DENY` from PHP, Apache
-  and the Nginx examples. Keep the three deployment copies in sync.
+  `Cross-Origin-Resource-Policy` and `X-Frame-Options: DENY`. The supplied
+  Apache and Nginx profiles set them once for every response, and PHP sends its
+  own copy for servers without a profile. Keep all the copies in sync: a test
+  compares them.
 - Optional hardening: serve static assets with a long immutable cache and
   compression; both are already configured in `deploy/`.
 
@@ -77,7 +80,9 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
   `post_max_size=4M`). The backup endpoint raises its own limit.
 - `session.use_strict_mode=1`, `session.cookie_httponly=1` in the pool.
 - Restart PHP-FPM after deploying code when `opcache.validate_timestamps=0`.
-- Keep PHP and extensions patched. PHP 8.2+ is required.
+- Keep PHP and extensions patched. The installer, the migrations and the doctor
+  reject the versions below the
+  [requirements](INSTALL-CLASSIC.md#requirements).
 
 ### Application
 
@@ -108,8 +113,10 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
   shows rate-limit outcomes and quota usage. Application logs are single-line
   JSON with a request ID; the same ID is returned in `X-Request-ID`.
 - Set `OPNG_MAIL_TRANSPORT` to `smtp`, `sendmail` or `log` before enabling
-  account recovery. SMTP uses STARTTLS/implicit TLS and optional AUTH; verify
-  certificates in production (`OPNG_MAIL_SMTP_VERIFY_PEER=1`). The `log`
+  account recovery. SMTP uses STARTTLS/implicit TLS, always verifies the
+  certificate, and refuses to send a user and password unencrypted to another
+  machine. The log keeps the codes of a rejected delivery and a keyed hash of
+  the recipient, never the address. The `log`
   transport writes message bodies to the application log and is for development
   only. Set `OPNG_PUBLIC_URL` to the canonical URL; it is required for recovery
   mail and is the only source for reset links, which are never built from the
@@ -120,10 +127,13 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
 - Administrator MFA uses TOTP (RFC 6238) and one-time recovery codes. The TOTP
   secret is encrypted at rest with AES-256-GCM under `OPNG_MFA_KEY` (base64,
   exactly 32 bytes); recovery codes are stored as SHA-256 hashes. Keep the key
-  outside database backups and rotate it only with a planned re-enrollment. The
-  lowest-id administrator must enroll on the next login; the doctor fails while
-  MFA is active without a valid key. Destructive actions require the password and
-  a TOTP/recovery code when MFA is enabled.
+  outside database backups and rotate it only with a planned re-enrollment.
+  Every administrator must enroll when signing in. Without a valid key, only the
+  lowest-id administrator is stopped, so that a missing key does not lock
+  everybody out, and the doctor fails. Destructive actions require the password
+  and a TOTP/recovery code when MFA is enabled.
+- Each TOTP code works once, as RFC 6238 requires: for a second action, wait for
+  the next code. Wrong codes have a budget per address and another per account.
 - Visibility is enforced server-side: `private` entries are readable only by the
   author and administrators, `unlisted` entries are reachable by link but stay
   out of the home listing for regular visitors, and expired entries disappear
@@ -132,9 +142,18 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
   inherit the parent's visibility, absolute expiry and protection hash; editing a
   thread root propagates those fields to the whole thread. Protection passwords
   use Argon2id when available and are never stored in clear.
+- Entries that are not public, protected entries and account pages send
+  `X-Robots-Tag: noindex`, so that a search engine that finds a link does not
+  list them. Whoever has the link of an unlisted entry can still read it.
+- Expiry hides a paste; it does not delete it. Administrators, SQL backups and
+  the storage quota still include the text. Set `OPNG_EXPIRED_RETENTION_DAYS`
+  to make the scheduled purge delete it; the form tells authors which of the two
+  applies. Older backups keep their copy either way.
 - Only the root owner or an administrator may move a thread to the trash,
-  including when the selected entry is a reply. Authors see their own
-  trashed threads; administrators can restore or purge any trashed thread. Purge
+  including when the selected entry is a reply. Authors can restore the threads
+  that they removed; the ones that an administrator removed are listed in their
+  trash, but only an administrator can restore them. Administrators can restore
+  or purge any trashed thread. Purge
   refuses live rows, keeps the `storage_counters → users → entries` lock order
   and releases counters only after the rows are physically deleted. The
   scheduled purge removes one thread per transaction, stops after a thread or
@@ -144,13 +163,15 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
 - API tokens are shown once and stored as SHA-256 hashes. The v1 and v2 APIs
   require the `read` scope, list only public live entries, withhold
   password-protected bodies even from valid read tokens, apply a shared
-  per-token rate limit and never accept methods other than `GET`. v1 keeps
+  per-token rate limit and only accept `GET` and `HEAD`. v1 keeps
   offset pagination; v2 uses opaque date/id cursors that are position markers,
   not secrets, and rejects offset. `last_used_at` means the
   last admitted request, not every attempt, and is refreshed at most once per
   minute per token so rate-limited requests cannot amplify writes. Revocation is
   immediate and keeps the row for audit. Creating and revoking a token both
-  require the current password and, when enrolled, an MFA code. Create, list and
+  require the current password and, when enrolled, an MFA code. Resetting a
+  forgotten password revokes every token of the account; changing it offers to do
+  so. Create, list and
   revoke tokens from the account security page; administrators can review and
   revoke every token.
 - Protected-thread unlocks are tied to the authenticated identity. Signing in as
@@ -158,6 +179,12 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
   list, so an anonymous session cannot inherit a previous user's unlocks. Unlock
   attempts are limited per thread root and client IP, so replies share one
   budget.
+- Rate limits treat an IPv6 `/64` as one client, because a single connection
+  usually controls all of its addresses. The audit log keeps the hash of the
+  exact address.
+- Visitors cannot register names that pass for the site's staff (`admin`,
+  `root`, `support`...) or for an anonymous author (`Guest` in any of the six
+  languages). `tools/create_admin.php` is not restricted.
 
 ### Backups
 
@@ -171,10 +198,11 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
 - The restore tool refuses dumps with `CREATE DATABASE`/`USE` unless explicitly
   allowed, verifies checksums and requires interactive confirmation.
 - `tools/backup_external.php` writes to `OPNG_BACKUP_DIR` or uploads to an
-  S3-compatible endpoint with native SigV4 signing. Local files can be encrypted
-  with AES-256-GCM under `OPNG_BACKUP_KEY`; S3 objects are uploaded as-is, so use
-  a private bucket and bucket-side encryption. Every backup has a SHA-256
-  checksum and retention is controlled by `OPNG_BACKUP_RETENTION_DAYS`. Restore
+  S3-compatible endpoint with native SigV4 signing. `OPNG_BACKUP_KEY` encrypts
+  both with AES-256-GCM before they leave the server; without it the storage
+  provider can read every paste, and the doctor warns. Every backup has a
+  SHA-256 checksum of its SQL. `OPNG_BACKUP_RETENTION_DAYS` only applies to
+  local copies: set a lifecycle rule in the bucket. Restore
   verification compares restored table names and row counts against the dump's
   snapshot inventory on a separate disposable instance. Grant verification
   privileges there, never on the production server (see `BACKUP-RESTORE.md`).
@@ -183,14 +211,16 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
 
 - Run the application image read-only (`--read-only`) with tmpfs for `/tmp`,
   `/run`, `/var/lib/nginx` and `/var/lib/php/sessions`.
-- The image sets `USER www-data`, and the entrypoint rejects root, so
-  supervisord, Nginx and PHP-FPM run unprivileged. The runtime stdout/stderr
+- The code of the image belongs to root, so the application cannot change it even
+  without `--read-only`. The image sets `USER www-data`, and the entrypoint
+  rejects root, so supervisord, Nginx and PHP-FPM run unprivileged. The runtime stdout/stderr
   FIFOs stay owned by `www-data` and `container logs` keeps working. The
   root-owned `opng-backups` volume is handed to `www-data` by `start.sh` before
   the app mounts it.
 - Publish only `127.0.0.1:8080` unless a TLS reverse proxy is in front.
 - Pin images by digest, scan them (Trivy/Grype), keep the SBOM and rebuild
-  promptly for base-image fixes.
+  promptly for base-image fixes. The `Containerfile` pins its own base image, and
+  Dependabot proposes the updates.
 - Use `--cap-drop ALL` and `--security-opt no-new-privileges` only after
   confirming Nginx can still bind port 8080 and drop to its worker user. The
   provided configuration starts Nginx as a non-root process on port 8080 so the
@@ -207,7 +237,7 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
 - There is no multi-tenant isolation: all administrators are trusted.
 - There is no built-in WAF, IDS or malware scanning.
 - MFA is available to administrators only. Registered users rely on password
-  authentication and rate limiting; WebAuthn is not implemented in v1.3.
+  authentication and rate limiting. WebAuthn is not implemented.
 - The CAPTCHA is a local image challenge with an explicit, rate-limited
   arithmetic/audio alternative, not a hosted anti-bot service. The text
   alternative is inherently automatable; the controls that matter are the
@@ -217,9 +247,10 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
   linked with `tools/link_legacy_replies.php`.
 - Apple Container networking and healthcheck orchestration are the
   operator's responsibility; the image exposes `/healthz.php` for external
-  checks. The public response is `{"status":"ok"}`; the schema version is only
-  returned when `OPNG_HEALTHZ_DETAIL_TOKEN` matches an `Authorization: Bearer`
-  header, so monitoring does not disclose the deployed revision by default.
+  checks. The public response is `{"status":"ok"}`, with `"storage":"low"` when
+  the quota is almost full; the schema version is only returned when
+  `OPNG_HEALTHZ_DETAIL_TOKEN` matches an `Authorization: Bearer` header, so
+  monitoring does not disclose the deployed revision by default.
 - Destructive administrative actions distinguish an unreachable service from a
   wrong password: an unavailable rate-limit or users table returns the generic
   `error_service_unavailable` (503) instead of `error_reauth` (403).
@@ -232,6 +263,21 @@ login. Reloading the enrollment form keeps its setup key; cancelling or
 starting a new login generates a different key on the next enrollment.
 If two sessions confirm enrollment concurrently, only the first successful
 confirmation installs the factor and receives its recovery codes.
+
+Showing a setup key from **Account security**, whether to enroll or to move to
+another device, requires the password and, when MFA is active, a code. The
+previous device keeps working until the new one is confirmed, and the recovery
+codes are replaced at that moment.
+
+An administrator who loses both the device and the recovery codes needs
+somebody with access to the database. This statement makes OPNG ask for a new
+enrollment at the next sign-in, which still requires the password:
+
+```sql
+UPDATE users SET mfa_enabled = 0, mfa_secret = NULL, mfa_last_step = NULL,
+    session_version = session_version + 1
+WHERE username = 'the-administrator';
+```
 
 ## Paste expiry and trash
 

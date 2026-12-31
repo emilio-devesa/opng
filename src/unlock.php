@@ -26,13 +26,11 @@ if ($id === null || !http_valid_entry_id($id)) {
     opng_error_redirect('error_invalid_id');
 }
 
-$user_id = http_positive_integer($_SESSION['user_id'] ?? null);
-$role = is_string($_SESSION['role'] ?? null) ? $_SESSION['role'] : 'guest';
-
 $db = db_connect();
 if (!$db) {
     opng_error_redirect('error_database_unavailable');
 }
+['id' => $user_id, 'role' => $role] = current_viewer($db);
 
 try {
     $stmt = $db->prepare(
@@ -49,7 +47,6 @@ try {
         $result->free();
     }
     $stmt->close();
-    $role = refresh_account_role($db) ?? 'guest';
 } catch (mysqli_sql_exception | RuntimeException $exception) {
     error_log('OPNG unlock.php: ' . $exception->getMessage());
     $db->close();
@@ -60,7 +57,7 @@ if (
     !is_array($entry)
     || entry_is_deleted($entry)
     || entry_is_expired($entry)
-    || !entry_visibility_allows($entry, $user_id, (string) $role)
+    || !entry_visibility_allows($entry, $user_id, $role)
 ) {
     $db->close();
     opng_error_redirect('error_entry_not_found');
@@ -85,7 +82,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($password === null || $password === '') {
         $form_error_key = 'error_protection_password';
     } else {
-        $limit = rate_limit_hit($db, 'entry_unlock', entry_unlock_rate_limit_key($root_id, client_ip()), 10, 900);
+        $limit = rate_limit_hit($db, 'entry_unlock', entry_unlock_rate_limit_key($root_id, rate_limit_client()), 10, 900);
         if ($limit === RateLimitResult::Unavailable) {
             $db->close();
             opng_error_redirect('error_service_unavailable');
@@ -96,7 +93,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         if (entry_protection_verify($password, (string) $entry['protection_hash'])) {
-            rate_limit_clear($db, 'entry_unlock', entry_unlock_rate_limit_key($root_id, client_ip()), 900);
+            rate_limit_clear($db, 'entry_unlock', entry_unlock_rate_limit_key($root_id, rate_limit_client()), 900);
             entry_mark_unlocked($root_id);
             audit_log_record($db, $user_id, 'entry.unlock', $id);
             $db->close();
@@ -117,6 +114,7 @@ if ($form_error_key !== '') {
 $lang_attr = 'en';
 $page_title = 'Protected entry';
 $page_title_i18n = 'unlock_title';
+$noindex = true;
 $base = '';
 require(__DIR__ . '/includes/layout_header.php');
 ?>

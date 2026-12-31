@@ -37,12 +37,17 @@ assert_global_quota(
     'the default global quota is 10 GiB'
 );
 
+assert_global_quota(
+    true,
+    guest_storage_quota_bytes() === 9 * 1024 * 1024 * 1024,
+    'guests can use 90 % of the global quota'
+);
+
 foreach ([
     'global_quota_lock',
     'global_quota_consume',
     'global_quota_zero',
     'global_quota_recount',
-    'global_entry_usage',
     'global_entry_consume',
     'user_quota_consume',
     'user_quota_zero_all',
@@ -73,7 +78,7 @@ assert_global_quota(
     is_string($submit)
         && str_contains($submit, 'global_quota_lock')
         && str_contains($submit, 'global_quota_consume')
-        && !str_contains($submit, 'global_storage_usage'),
+        && preg_match('/SELECT[^;]*SUM\(/', $submit) !== 1,
     'paste creation uses the transactional counter instead of SUM()'
 );
 assert_global_quota(

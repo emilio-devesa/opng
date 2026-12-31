@@ -52,5 +52,28 @@ $_SERVER['REMOTE_ADDR'] = '192.0.2.20';
 $_SERVER['HTTP_X_FORWARDED_FOR'] = '198.51.100.30';
 assert_ip('198.51.100.30', client_ip(), 'CIDR and single-address proxy entries both work');
 
+putenv('OPNG_TRUSTED_PROXIES=2001:db8:0:0::0/64,::ffff:192.0.2.0/120');
+foreach (['2001:0db8::ABCD', '192.0.2.77', '::ffff:192.0.2.77'] as $proxy) {
+    $_SERVER['REMOTE_ADDR'] = $proxy;
+    assert_ip('198.51.100.30', client_ip(), "{$proxy} matches its range however the address is written");
+}
+foreach (['2001:db8:0:1::1', '192.0.3.1'] as $stranger) {
+    $_SERVER['REMOTE_ADDR'] = $stranger;
+    assert_ip($stranger, client_ip(), "{$stranger} is not a trusted proxy");
+}
+
+reset_client_ip_env();
+foreach ([
+    '198.51.100.7' => '198.51.100.7',
+    '::ffff:198.51.100.7' => '198.51.100.7',
+    '2001:db8:1:2:3:4:5:6' => '2001:db8:1:2::/64',
+    '2001:db8:1:2::9' => '2001:db8:1:2::/64',
+    '2001:db8:1:3::9' => '2001:db8:1:3::/64',
+    'not-an-ip' => '0.0.0.0',
+] as $address => $key) {
+    $_SERVER['REMOTE_ADDR'] = $address;
+    assert_ip($key, rate_limit_client(), "{$address} uses the rate-limit budget of {$key}");
+}
+
 reset_client_ip_env();
 echo "Client IP resolution contracts passed.\n";

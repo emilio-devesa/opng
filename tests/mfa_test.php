@@ -89,12 +89,13 @@ foreach ($codes as $code) {
 mfa_pass('recovery codes use four groups of five hex characters (80 bits)');
 
 $code = (string) mfa_totp($secret, 1700000000);
-mfa_assert(mfa_verify_totp($secret, $code, 1700000000), 'a current TOTP code is accepted');
-mfa_assert(mfa_verify_totp($secret, $code, 1700000030), 'one period of forward drift is accepted');
-mfa_assert(mfa_verify_totp($secret, $code, 1699999970), 'one period of backward drift is accepted');
-mfa_assert(!mfa_verify_totp($secret, $code, 1700000060), 'two periods of drift are rejected');
-mfa_assert(!mfa_verify_totp($secret, '12345', 1700000000), 'short codes are rejected');
-mfa_assert(!mfa_verify_totp($secret, 'abcdef', 1700000000), 'non-numeric codes are rejected');
+$step = intdiv(1700000000, OPNG_MFA_PERIOD);
+mfa_assert(mfa_totp_step($secret, $code, 1700000000) === $step, 'a current TOTP code is accepted');
+mfa_assert(mfa_totp_step($secret, $code, 1700000030) === $step, 'one period of forward drift is accepted');
+mfa_assert(mfa_totp_step($secret, $code, 1699999970) === $step, 'one period of backward drift is accepted');
+mfa_assert(mfa_totp_step($secret, $code, 1700000060) === null, 'two periods of drift are rejected');
+mfa_assert(mfa_totp_step($secret, '12345', 1700000000) === null, 'short codes are rejected');
+mfa_assert(mfa_totp_step($secret, 'abcdef', 1700000000) === null, 'non-numeric codes are rejected');
 
 mfa_assert(
     mfa_recovery_normalize(' abcd-ef12 ') === 'ABCDEF12',

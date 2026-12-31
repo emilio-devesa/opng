@@ -1,3 +1,6 @@
+// The ?v= of this script, for the files that it loads later (PERF-21).
+const assetVersion = new URL(document.currentScript.src).search;
+
 document.addEventListener("DOMContentLoaded", function () {
     const copyButton = document.getElementById("copy-button");
     const codeBlock = document.getElementById("code-block");
@@ -54,14 +57,24 @@ document.addEventListener("DOMContentLoaded", function () {
         if (highlightButton) highlightButton.disabled = false;
     }
 
+    // Only for browsers in which the worker does not start: the page does not
+    // need the library otherwise.
     function highlightOnMainThread() {
-        try {
-            window.hljs.highlightElement(codeBlock);
-        } catch (error) {
-            failHighlight(error);
-            return;
-        }
-        finishHighlight();
+        const library = document.createElement("script");
+        library.src = "assets/vendor/highlight.min.js" + assetVersion;
+        library.onload = function () {
+            try {
+                window.hljs.highlightElement(codeBlock);
+            } catch (error) {
+                failHighlight(error);
+                return;
+            }
+            finishHighlight();
+        };
+        library.onerror = function () {
+            failHighlight(new Error("Syntax highlighting library did not load."));
+        };
+        document.head.append(library);
     }
 
     function runHighlight() {
@@ -77,24 +90,15 @@ document.addEventListener("DOMContentLoaded", function () {
                 const language = languageFromClass();
 
                 // The worker keeps a 1 MiB paste from blocking the main thread
-                // (PERF-15/10.8). Fall back to the in-page bundle when Worker
-                // or the script is unavailable.
+                // (PERF-15/10.8).
                 if (window.Worker) {
                     let worker;
                     try {
-                        worker = new Worker("assets/js/highlight-worker.js");
+                        worker = new Worker("assets/js/highlight-worker.js" + assetVersion);
                     } catch (error) {
                         worker = null;
                     }
                     if (worker) {
-                        const fallback = function (error) {
-                            worker.terminate();
-                            if (window.hljs) {
-                                highlightOnMainThread();
-                            } else {
-                                failHighlight(error);
-                            }
-                        };
                         worker.onmessage = function (event) {
                             worker.terminate();
                             const payload = event.data || {};
@@ -107,16 +111,15 @@ document.addEventListener("DOMContentLoaded", function () {
                             codeBlock.removeAttribute("data-highlighted");
                             finishHighlight();
                         };
-                        worker.onerror = fallback;
+                        worker.onerror = function () {
+                            worker.terminate();
+                            highlightOnMainThread();
+                        };
                         worker.postMessage({ code: source, language: language });
                         return;
                     }
                 }
 
-                if (!window.hljs) {
-                    failHighlight(new Error("Syntax highlighting library did not load."));
-                    return;
-                }
                 highlightOnMainThread();
             }, 0);
         });
@@ -144,27 +147,37 @@ document.addEventListener("DOMContentLoaded", function () {
         }
     });
 
-    copyButton.addEventListener("click", async function () {
-        status.textContent = "";
-        statusMessageId = null;
-        status.classList.remove("copy-status-error");
+    // Browsers offer the clipboard API only over HTTPS. The older command also
+    // works on a plain HTTP installation (UX-25).
+    function copyWithCommand(text) {
+        const field = document.createElement("textarea");
+        field.className = "visually-hidden";
+        field.value = text;
+        document.body.append(field);
+        field.select();
+        const copied = document.execCommand("copy");
+        field.remove();
+        return copied;
+    }
 
-        if (!navigator.clipboard || !window.isSecureContext) {
-            statusMessageId = "copy-error-message";
-            status.textContent = errorMessage.textContent;
-            status.classList.add("copy-status-error");
-            return;
-        }
+    copyButton.addEventListener("click", async function () {
+        const text = codeBlock.textContent || "";
+        let copied = false;
+        status.textContent = "";
 
         try {
-            await navigator.clipboard.writeText(codeBlock.textContent || "");
-            statusMessageId = "copy-copied-message";
-            status.textContent = copiedMessage.textContent;
+            await navigator.clipboard.writeText(text);
+            copied = true;
         } catch (error) {
-            console.error("Could not copy paste text to the clipboard:", error);
-            statusMessageId = "copy-error-message";
-            status.textContent = errorMessage.textContent;
-            status.classList.add("copy-status-error");
+            copied = copyWithCommand(text);
         }
+
+        if (!copied) {
+            // Leave the code selected, ready for the keyboard shortcut.
+            window.getSelection().selectAllChildren(codeBlock);
+        }
+        statusMessageId = copied ? "copy-copied-message" : "copy-error-message";
+        status.textContent = (copied ? copiedMessage : errorMessage).textContent;
+        status.classList.toggle("copy-status-error", !copied);
     });
 });

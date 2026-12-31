@@ -1,4 +1,4 @@
--- Open Pastebin NG v1.0 canonical schema.
+-- Open Pastebin NG canonical schema.
 --
 -- This file documents the expected end state. Fresh installations use
 -- src/install.php (which also applies database/migrations) and upgrades use
@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS users (
     mfa_secret VARBINARY(255) NULL,
     mfa_enabled TINYINT UNSIGNED NOT NULL DEFAULT 0,
     mfa_enrolled_at DATETIME NULL,
+    mfa_last_step INT UNSIGNED NULL,
     KEY idx_users_created (created_at, id),
     KEY idx_users_role (role, created_at),
     KEY idx_users_reset_token (reset_token)
@@ -40,10 +41,10 @@ CREATE TABLE IF NOT EXISTS entries (
     text MEDIUMTEXT,
     topic VARCHAR(255) NOT NULL DEFAULT '',
     deleted_at DATETIME NULL,
+    deleted_by INT NULL,
     expires_at DATETIME NULL,
     visibility ENUM('public', 'unlisted', 'private') NOT NULL DEFAULT 'public',
     protection_hash VARCHAR(255) NULL,
-    KEY idx_entries_date (date),
     KEY idx_entries_cursor (date, id),
     KEY idx_entries_user (user_id),
     KEY idx_entries_topic (topic, id),
@@ -143,8 +144,8 @@ UPDATE entries e
 LEFT JOIN users u ON u.id = e.user_id
 SET e.author_label = COALESCE(u.username, 'Guest');
 
--- Importing this file (for example through phpMyAdmin) installs the v1.2 end
--- state, so record every migration that is already represented above. Without
+-- Importing this file (for example through phpMyAdmin) installs the current
+-- end state, so record every migration that is already represented above. Without
 -- these rows `tools/migrate.php` would try to apply the same ALTER statements
 -- again. `INSERT IGNORE` keeps repeated imports harmless.
 INSERT IGNORE INTO schema_migrations (version) VALUES
@@ -157,4 +158,6 @@ INSERT IGNORE INTO schema_migrations (version) VALUES
     ('0007_admin_mfa'),
     ('0008_entry_retention'),
     ('0009_api_tokens'),
-    ('0010_users_reset_token_index');
+    ('0010_users_reset_token_index'),
+    ('0011_trash_actor_and_totp_step'),
+    ('0012_orphan_threads');

@@ -12,6 +12,46 @@ declare(strict_types=1);
 
 require_once(__DIR__ . '/ratelimit.php');
 require_once(__DIR__ . '/hashing.php');
+require_once(__DIR__ . '/i18n.php');
+
+// Every recorded action. Its text is in the catalogs, under the same name:
+// 'auth.login' is audit_auth_login. The last two come from earlier versions.
+const OPNG_AUDIT_ACTIONS = [
+    'auth.login', 'auth.login_failed', 'auth.login_limited',
+    'auth.mfa_success', 'auth.mfa_failed', 'auth.mfa_limited',
+    'auth.mfa_enrolled', 'auth.mfa_enroll_failed', 'auth.mfa_recovery_regenerated',
+    'auth.password_changed',
+    'auth.reset_requested', 'auth.reset_delivered', 'auth.reset_delivery_failed', 'auth.reset_completed',
+    'api_token.create', 'api_token.revoke', 'api_token.admin_revoke',
+    'entry.update', 'entry.unlock', 'entry.trash', 'entry.restore', 'entry.purge', 'entry.link_legacy',
+    'trash.purge_expired',
+    'user.role', 'user.delete',
+    'backup.download', 'backup.external', 'backup.external_cli', 'backup.verify',
+    'database.empty',
+    'auth.mfa_disabled', 'entry.delete',
+];
+
+function audit_action_key(string $action): string
+{
+    return 'audit_' . strtr($action, '.', '_');
+}
+
+/**
+ * Who did what, as the cells of an audit table.
+ *
+ * @param array{username: string|null, action: string, target: string, created_at: string} $row
+ */
+function audit_row_render(array $row): void
+{
+    $e = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
+    $key = audit_action_key($row['action']);
+    ?>
+    <td><?php echo opng_datetime_html($row['created_at']); ?></td>
+    <td><?php echo $row['username'] !== null ? $e($row['username']) : '<span data-i18n="audit_system">' . $e(opng_t('audit_system')) . '</span>'; ?></td>
+    <td><?php echo in_array($row['action'], OPNG_AUDIT_ACTIONS, true) ? '<span data-i18n="' . $key . '">' . $e(opng_t($key)) . '</span>' : $e($row['action']); ?></td>
+    <td><?php echo $e($row['target']); ?></td>
+    <?php
+}
 
 /**
  * Hash the client IP the same way the rate limiter does.

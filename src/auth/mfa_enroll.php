@@ -5,7 +5,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../bootstrap.php';
 
 // auth/mfa_enroll.php
-// Mandatory first-administrator enrollment (10.2).
+// Mandatory administrator enrollment during login (10.2).
 session_start_secured();
 require_once('../includes/ratelimit.php');
 require_once('../includes/auth.php');
@@ -37,6 +37,7 @@ if (!$pending['enroll_required'] || $pending['secret'] === null) {
 if (mfa_key() === null) {
     // Fail closed: without the encryption key no secret can be stored, and the
     // doctor reports the misconfiguration before traffic is served.
+    http_response_code(opng_error_status('error_mfa_key_missing'));
     $lang_attr = 'en';
     $page_title = 'Two-factor enrollment unavailable';
     $page_title_i18n = 'mfa_unavailable_title';
@@ -45,7 +46,7 @@ if (mfa_key() === null) {
     ?>
     <section class="auth-page">
         <h1 data-i18n="mfa_unavailable_title">Two-factor enrollment unavailable</h1>
-        <p role="alert" data-i18n="error_mfa_unavailable"><?php echo htmlspecialchars(opng_error_text('error_mfa_unavailable'), ENT_QUOTES, 'UTF-8'); ?></p>
+        <p role="alert" data-i18n="error_mfa_key_missing"><?php echo htmlspecialchars(opng_error_text('error_mfa_key_missing'), ENT_QUOTES, 'UTF-8'); ?></p>
         <p><a href="mfa.php?cancel=1" data-i18n="return_to_sign_in">Return to sign in</a></p>
     </section>
     <?php require(__DIR__ . '/../includes/layout_footer.php'); ?>
@@ -59,7 +60,6 @@ $otpauth = mfa_otpauth_uri($secret, $pending['username']);
 $form_error_key = '';
 $status = 200;
 $recovery_codes = [];
-$redirect = auth_safe_redirect($pending['redirect']);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!csrf_valid($_POST['csrf_token'] ?? null)) {
@@ -82,13 +82,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         opng_error_redirect('error_mfa_rate_limit', '../error.php');
     }
 
-    if (!mfa_verify_totp($secret, $code)) {
+    $step = mfa_totp_step($secret, $code);
+    if ($step === null) {
         $db->close();
         $form_error_key = 'error_mfa_code';
         $status = opng_error_status($form_error_key);
     } else {
         $recovery_codes = mfa_generate_recovery_codes();
-        $enabled = mfa_enable_for_user($db, $pending['user_id'], $pending['session_version'], $secret, $recovery_codes);
+        $enabled = mfa_enable_for_user(
+            $db,
+            $pending['user_id'],
+            $pending['session_version'],
+            $secret,
+            $step,
+            $recovery_codes
+        );
         audit_log_record(
             $db,
             $pending['user_id'],
@@ -102,7 +110,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         rate_limit_clear($db, 'mfa_enroll', 'user:' . $pending['user_id'], 300);
-        $redirect = auth_safe_redirect($pending['redirect']);
         $completed = auth_complete_pending_mfa($db, true);
         $db->close();
         if (!$completed) {
@@ -111,8 +118,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             exit;
         }
         // The clear recovery codes are shown exactly once, on this response.
-        $_SESSION['mfa_recovery_notice'] = true;
-        $pending = null;
     }
 }
 
@@ -135,7 +140,7 @@ require(__DIR__ . '/../includes/layout_header.php');
                 <li><code><?php echo htmlspecialchars($recovery_code, ENT_QUOTES, 'UTF-8'); ?></code></li>
                 <?php endforeach; ?>
             </ul>
-            <p><a class="button" href="<?php echo htmlspecialchars($redirect, ENT_QUOTES, 'UTF-8'); ?>" data-i18n="mfa_continue">Continue</a></p>
+            <p><a class="button" href="../index.php" data-i18n="mfa_continue">Continue</a></p>
         <?php else: ?>
             <p data-i18n="mfa_enroll_intro">Scan the QR code with your authenticator app. If you cannot scan it, open the manual setup and enter the secret key. Then enter the six-digit code shown by the app.</p>
             <div class="mfa-qr" id="mfa-qr"

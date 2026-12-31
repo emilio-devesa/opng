@@ -42,11 +42,11 @@ function entry_access_input(array $input, bool $editing = false): array|string
     if (!is_string($password) || str_contains($password, "\0") || entry_protection_error($password) !== null) {
         return 'error_protection_password';
     }
-    $remove = array_key_exists('remove_protection', $input);
-    if ($remove && ($input['remove_protection'] !== 'yes' || $password !== '')) {
+    $remove = $input['remove_protection'] ?? 'no';
+    if (!in_array($remove, ['yes', 'no'], true) || ($remove === 'yes' && $password !== '')) {
         return 'error_protection_password';
     }
-    return ['visibility' => $fields['visibility'], 'expiry' => $fields['expiry'], 'password' => $password, 'remove' => $remove];
+    return ['visibility' => $fields['visibility'], 'expiry' => $fields['expiry'], 'password' => $password, 'remove' => $remove === 'yes'];
 }
 
 /**
@@ -108,6 +108,37 @@ function entry_expiry_from_option(mixed $option, ?int $now = null): ?string
     }
 
     return gmdate('Y-m-d H:i:s', ($now ?? time()) + $seconds);
+}
+
+/**
+ * Days that an expired thread stays stored before tools/trash_purge.php deletes
+ * it. Null keeps it for ever, which is the default (SEC-40).
+ */
+function expired_retention_days(): ?int
+{
+    $value = filter_var(getenv('OPNG_EXPIRED_RETENTION_DAYS'), FILTER_VALIDATE_INT, [
+        'options' => ['min_range' => 0, 'max_range' => 3650],
+    ]);
+
+    return $value === false ? null : $value;
+}
+
+/**
+ * Tell the author what happens to the text after it expires.
+ */
+function entry_expiry_note_render(string $id): void
+{
+    $days = expired_retention_days();
+    echo '<p id="' . $id . '" class="form-help field-note">';
+    if ($days === null) {
+        echo '<span data-i18n="expiry_note_kept">'
+            . 'Once it expires nobody can open the entry, but its text stays stored on the server.</span>';
+    } else {
+        echo '<span data-i18n="expiry_note_deleted">'
+            . 'Once it expires nobody can open the entry. Days until its text is deleted from the server:</span> '
+            . $days;
+    }
+    echo '</p>';
 }
 
 /**
@@ -185,6 +216,33 @@ function entry_listing_filter_sql(string $alias, ?int $user_id, string $role): a
 }
 
 /**
+ * SQL predicate for the entries of a thread that the viewer could open by
+ * link: the same rule as entry_visibility_allows() (SEC-47).
+ *
+ * @return array{sql: string, params: list<int>}
+ */
+function entry_reachable_filter_sql(string $alias, ?int $user_id, string $role): array
+{
+    if (preg_match('/\A[a-z_][a-z0-9_]*\z/', $alias) !== 1) {
+        throw new InvalidArgumentException('Invalid entry table alias.');
+    }
+
+    $sql = "{$alias}.deleted_at IS NULL"
+        . " AND ({$alias}.expires_at IS NULL OR {$alias}.expires_at > UTC_TIMESTAMP())";
+    if ($role === 'admin') {
+        return ['sql' => $sql, 'params' => []];
+    }
+    if ($user_id !== null) {
+        return [
+            'sql' => $sql . " AND ({$alias}.visibility <> 'private' OR {$alias}.user_id = ?)",
+            'params' => [$user_id],
+        ];
+    }
+
+    return ['sql' => $sql . " AND {$alias}.visibility <> 'private'", 'params' => []];
+}
+
+/**
  * SQL predicate for API detail. A read token does not unlock a paste.
  */
 function entry_api_content_filter_sql(): string
@@ -194,8 +252,7 @@ function entry_api_content_filter_sql(): string
 
 /**
  * Whether the account may see this entry at all (before the password check).
- */
-/**
+ *
  * @param array<string, mixed> $entry
  */
 function entry_visibility_allows(array $entry, ?int $userId, string $role): bool
@@ -223,8 +280,7 @@ function entry_requires_unlock(array $entry): bool
 
 /**
  * Root id used as the unlock key for a thread.
- */
-/**
+ *
  * @param array<string, mixed> $entry
  */
 function entry_thread_root_id(array $entry): string
@@ -242,9 +298,9 @@ function entry_thread_root_id(array $entry): string
  * by every entry in the thread because a successful unlock reveals the whole
  * thread (SEC-29).
  */
-function entry_unlock_rate_limit_key(string $rootId, string $clientIp): string
+function entry_unlock_rate_limit_key(string $rootId, string $client): string
 {
-    return $rootId . '|' . $clientIp;
+    return $rootId . '|' . $client;
 }
 
 /**
@@ -280,8 +336,7 @@ function entry_clear_unlocked(): void
 
 /**
  * Combined access decision for a loaded entry.
- */
-/**
+ *
  * @param array<string, mixed> $entry
  */
 function entry_can_view(array $entry, ?int $userId, string $role): bool

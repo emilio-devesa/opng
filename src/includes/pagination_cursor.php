@@ -51,7 +51,7 @@ function decode_entry_cursor(mixed $value): ?array
         return null;
     }
 
-    $parsed_date = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $date);
+    $parsed_date = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $date, new DateTimeZone('UTC'));
     $date_errors = DateTimeImmutable::getLastErrors();
     if (
         $parsed_date === false
@@ -216,11 +216,12 @@ function listing_cursor_condition(array $cursor, string $direction): array
  * Build the listing query shared by index.php and the query-plan test,
  * so the test always exercises the production WHERE/ORDER BY clauses.
  *
+ * @param array{sql: string, params: list<string>}|null $search from topic_search_filter()
  * @param array{sort: string, order: string, value: string, id: string}|null $cursor
  * @return array{sql: string, params: list<int|string>}
  */
 function build_listing_query(
-    ?string $search_expression,
+    ?array $search,
     ?array $cursor,
     ?string $direction,
     string $sort,
@@ -242,9 +243,9 @@ function build_listing_query(
     $visibility_filter = entry_listing_filter_sql('entries', $viewer_id, $viewer_role);
     $conditions = [$visibility_filter['sql']];
     $params = $visibility_filter['params'];
-    if ($search_expression !== null) {
-        $conditions[] = 'MATCH(entries.topic) AGAINST (? IN BOOLEAN MODE)';
-        $params[] = $search_expression;
+    if ($search !== null) {
+        $conditions[] = $search['sql'];
+        array_push($params, ...$search['params']);
     }
     if ($cursor !== null) {
         if ($direction === null) {
@@ -289,8 +290,8 @@ function admin_keyset_condition(string $value_column, string $id_column, array $
         throw new InvalidArgumentException('Invalid admin listing direction.');
     }
     if (
-        !in_array($value_column, ['entries.date', 'users.created_at'], true)
-        || !in_array($id_column, ['entries.id', 'users.id'], true)
+        !in_array($value_column, ['entries.date', 'users.created_at', 'root.deleted_at'], true)
+        || !in_array($id_column, ['entries.id', 'users.id', 'root.id'], true)
     ) {
         throw new InvalidArgumentException('Invalid admin listing column.');
     }

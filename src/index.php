@@ -2,7 +2,7 @@
 
 require_once __DIR__ . '/bootstrap.php';
 // Listing with cursor pagination and FULLTEXT topic search.
-session_start_secured();
+session_resume_secured();
 require("includes/topic_search.php");
 require_once("includes/pagination_cursor.php");
 require_once("includes/account_role.php");
@@ -17,10 +17,6 @@ if (array_key_exists('q', $_GET) && http_string_parameter($_GET, 'q', OPNG_MAX_S
     opng_error_redirect('error_invalid_search');
 }
 $q = http_string_parameter($_GET, 'q', OPNG_MAX_SEARCH_QUERY_BYTES) ?? "";
-$search_expression = $q === '' ? null : topic_search_expression($q);
-if ($q !== '' && $search_expression === null) {
-    opng_error_redirect('error_invalid_search');
-}
 
 $sort_value = http_string_parameter($_GET, 'sort', 16, false);
 if (array_key_exists('sort', $_GET) && ($sort_value === null || entry_sort_expression($sort_value) === null)) {
@@ -63,26 +59,22 @@ if (!$db) {
     opng_error_redirect('error_database_unavailable');
 }
 
-// db_connect() has already validated the session. Guests get no identity;
-// signed-in users see their own private entries and administrators see all.
-$viewer_role = refresh_account_role($db);
-$viewer_id = $viewer_role === null ? null : http_positive_integer($_SESSION['user_id'] ?? null);
-$viewer_role ??= 'guest';
+// Signed-in users see their own private entries and administrators see all.
+['id' => $viewer_id, 'role' => $viewer_role] = current_viewer($db);
 
-$listing = build_listing_query(
-    $search_expression,
-    $cursor,
-    $direction,
-    $sort,
-    $sort_order,
-    $viewer_id,
-    $viewer_role
-);
-$list_sql = $listing['sql'];
-$params = $listing['params'];
+$search = null;
 $entries = [];
 try {
-    $stmt = $db->prepare($list_sql);
+    if ($q !== '') {
+        $search = topic_search_filter($db, $q);
+        if ($search === null) {
+            $db->close();
+            opng_error_redirect('error_invalid_search');
+        }
+    }
+    $listing = build_listing_query($search, $cursor, $direction, $sort, $sort_order, $viewer_id, $viewer_role);
+    $params = $listing['params'];
+    $stmt = $db->prepare($listing['sql']);
     $executed = $params === [] ? $stmt->execute() : $stmt->execute($params);
     if (!$executed) {
         throw new RuntimeException('Entry listing query failed.');
@@ -170,9 +162,9 @@ $lang_attr = 'en';
 $page_title = 'OPNG';
 $page_title_i18n = 'title_index';
 $show_search = true;
+// Nothing may be printed before the shared header: it still sends headers.
+require(__DIR__ . "/includes/layout_header.php");
 ?>
-
-<?php require(__DIR__ . "/includes/layout_header.php"); ?>
 
     <?php if ($flash !== ""): ?>
         <p class="flash-message" role="status"<?php echo $flash_key !== '' ? ' data-i18n="' . htmlspecialchars($flash_key, ENT_QUOTES, 'UTF-8') . '"' : ''; ?>><?php echo $flash; ?></p>
@@ -227,6 +219,11 @@ $show_search = true;
         </table>
     </div>
 
+    <?php
+    if ($search !== null) {
+        topic_search_notice_render($search, $q);
+    }
+    ?>
     <?php if ($entries === [] && $q !== ''): ?>
         <p data-i18n="no_results">No entries match your search.</p>
     <?php elseif ($entries === []): ?>

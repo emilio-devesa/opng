@@ -6,7 +6,14 @@ if (PHP_SAPI !== 'cli') {
     exit;
 }
 
+require __DIR__ . '/includes/cli.php';
+
+foreach (cli_arguments() as $argument) {
+    cli_reject($argument, 'OPNG_INSTALL_DB_USER=... OPNG_INSTALL_DB_PASS=... php tools/install.php');
+}
+
 require __DIR__ . '/config.php';
+require __DIR__ . '/includes/db_session.php';
 require __DIR__ . '/includes/schema.php';
 $database_name = getenv('OPNG_DB_NAME') ?: $mysql_dbname;
 
@@ -228,7 +235,8 @@ try {
         $database_name,
         $migration_port
     );
-    $conn->set_charset('utf8mb4');
+    db_configure_session($conn);
+    schema_lock($conn);
 
     foreach ([
         'users' => 'Users',
@@ -559,7 +567,6 @@ try {
     echo "OK: table audit_log\n";
 
     $required_indexes = [
-        'idx_entries_date' => 'CREATE INDEX `idx_entries_date` ON entries (`date`)',
         'idx_entries_cursor' => 'CREATE INDEX `idx_entries_cursor` ON entries (`date`, `id`)',
         'idx_entries_user' => 'CREATE INDEX `idx_entries_user` ON entries (`user_id`)',
         'idx_entries_topic' => 'CREATE INDEX `idx_entries_topic` ON entries (`topic`, `id`)',
@@ -601,4 +608,6 @@ try {
     $conn->close();
 } catch (mysqli_sql_exception $exception) {
     install_fail('Database operation failed; check the configured migration account and server log.', $exception->getMessage());
+} catch (RuntimeException $exception) {
+    install_fail($exception->getMessage());
 }

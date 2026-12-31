@@ -11,6 +11,8 @@
  * - The dump contains no CREATE DATABASE or USE: the destination is chosen
  *   when importing, for example `mysql opng_restore < backup.sql`.
  * - Honors OPNG_BACKUP_MAX_SECONDS and OPNG_BACKUP_MAX_BYTES.
+ * - The dump contains password hashes, so the file is only readable by the
+ *   account that runs this command (0600).
  */
 
 if (PHP_SAPI !== 'cli') {
@@ -18,27 +20,29 @@ if (PHP_SAPI !== 'cli') {
     exit("This script can only be run from the command line.\n");
 }
 
+require __DIR__ . '/../src/includes/cli.php';
+
+// One destination at most; anything else that begins with a dash is an option.
+$arguments = cli_arguments();
+$output = $arguments[0] ?? '-';
+if (count($arguments) > 1 || ($output !== '-' && str_starts_with($output, '-'))) {
+    cli_reject($arguments[1] ?? $output, 'php tools/backup.php [output.sql|-]');
+}
+
 require __DIR__ . '/../src/config.php';
+require_once __DIR__ . '/../src/includes/db_session.php';
 require __DIR__ . '/../src/includes/sql_backup.php';
 
-// PHP 8.5 may report register_argc_argv=Off while the CLI still defines
-// $argv; $_SERVER['argv'] is available in every CLI invocation.
-$argv = $_SERVER['argv'] ?? [];
-
-$output = $argv[1] ?? '-';
-if ($output === '--help' || $output === '-h') {
-    echo "Usage: php tools/backup.php [output.sql|-]\n";
-    exit(0);
-}
-if (count($argv) > 2) {
-    fwrite(STDERR, "Usage: php tools/backup.php [output.sql|-]\n");
-    exit(2);
-}
-
 $to_stdout = $output === '-';
+umask(0077);
 $stream = $to_stdout ? fopen('php://stdout', 'wb') : fopen($output, 'wb');
 if ($stream === false) {
     fwrite(STDERR, "ERROR: could not open the backup destination.\n");
+    exit(1);
+}
+// umask() does not change the mode of a file that already existed.
+if (!$to_stdout && is_file($output) && !chmod($output, 0600)) {
+    fwrite(STDERR, "ERROR: could not restrict the backup file to its owner.\n");
     exit(1);
 }
 
@@ -46,7 +50,7 @@ mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 
 try {
     $db = new mysqli($mysql_server, $mysql_username, $mysql_password, $mysql_dbname);
-    $db->set_charset('utf8mb4');
+    db_configure_session($db);
 
     $database_name = sql_backup_dump(
         $db,

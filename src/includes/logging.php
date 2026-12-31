@@ -5,8 +5,9 @@ declare(strict_types=1);
 // includes/logging.php
 // Structured application logs and request correlation (10.6).
 //
-// Every log line is a single JSON object so a container or journal collector
-// can parse it without a custom format. The request id is taken from an
+// opng_log() writes each event as a single JSON object, so a container or
+// journal collector can parse it without a custom format. Plain error_log()
+// messages, such as database errors, are text. The request id is taken from an
 // incoming X-Request-ID header only when it is short and URL-safe; otherwise a
 // fresh random id is generated. The same id is returned in the response and in
 // every error/audit line for that request.
@@ -85,8 +86,7 @@ function opng_log_exception(string $message, Throwable $exception, array $contex
 /**
  * Record a rate-limit decision. Limited and Unavailable are warnings because
  * they deny a user action and usually deserve operator attention.
- */
-/**
+ *
  * @param array<string, mixed> $context
  */
 function opng_observe_rate_limit(string $action, string $result, array $context = []): void
@@ -95,21 +95,6 @@ function opng_observe_rate_limit(string $action, string $result, array $context 
     $context['result'] = $result;
     $level = $result === 'allowed' ? 'debug' : 'warning';
     opng_log($level, 'rate_limit', $context);
-}
-
-/**
- * Record quota usage at the moment a write is rejected or approaches the cap.
- */
-/**
- * @param array<string, mixed> $context
- */
-function opng_observe_quota(string $scope, int $used, int $limit, array $context = []): void
-{
-    $context['scope'] = $scope;
-    $context['used'] = $used;
-    $context['limit'] = $limit;
-    $context['percent'] = $limit > 0 ? round(($used / $limit) * 100, 2) : 0.0;
-    opng_log($used >= $limit ? 'warning' : 'debug', 'quota_usage', $context);
 }
 
 /**

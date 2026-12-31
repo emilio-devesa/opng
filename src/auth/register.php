@@ -4,6 +4,7 @@ require_once __DIR__ . '/../bootstrap.php';
 session_start_secured();
 require("../includes/ratelimit.php");
 require("../includes/password_validation.php");
+require("../includes/username.php");
 require("../includes/admin_metrics.php");
 require_once("../includes/captcha.php");
 if (!in_array($_SERVER["REQUEST_METHOD"], ["GET", "POST"], true)) {
@@ -48,7 +49,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         if (!$db) {
             $form_error_key = 'error_database_unavailable';
         } else {
-            $limit_result = rate_limit_hit($db, 'register', client_ip(), 5, 3600);
+            $limit_result = rate_limit_hit($db, 'register', rate_limit_client(), 5, 3600);
             if ($limit_result === RateLimitResult::Unavailable) {
                 $db->close();
                 $form_error_key = 'error_service_unavailable';
@@ -66,7 +67,12 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                     $stmt->bind_param("s", $posted_email);
                     $stmt->execute();
                     $stmt->store_result();
-                    if ($stmt->num_rows > 0) {
+                    if (username_is_reserved($db, $posted_username)) {
+                        $stmt->close();
+                        $db->close();
+                        $form_error_key = 'error_username_unavailable';
+                        $form_error_field = 'username';
+                    } elseif ($stmt->num_rows > 0) {
                         $stmt->close();
                         $stmt = null;
                         // Spend the same bcrypt work as the successful path
@@ -97,13 +103,24 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                             exit;
                         }
                     }
-                } catch (mysqli_sql_exception $exception) {
-                    error_log("OPNG register.php: " . $exception->getMessage());
+                } catch (mysqli_sql_exception | RuntimeException $exception) {
                     if ($stmt instanceof mysqli_stmt) {
                         $stmt->close();
                     }
                     $db->close();
-                    $form_error_key = 'error_auth_unavailable';
+                    if ($exception->getCode() !== OPNG_MYSQL_DUPLICATE_KEY) {
+                        error_log("OPNG register.php: " . $exception->getMessage());
+                        $form_error_key = 'error_auth_unavailable';
+                    } elseif (preg_match("/for key '[^']*email[^']*'\\z/", $exception->getMessage()) === 1) {
+                        // Another request registered the address meanwhile.
+                        $form_error_key = 'error_email_registered';
+                        $form_error_field = 'email';
+                    } else {
+                        // Names are public, so saying that one is taken reveals
+                        // nothing new (ROB-32).
+                        $form_error_key = 'error_username_unavailable';
+                        $form_error_field = 'username';
+                    }
                 }
             }
         }

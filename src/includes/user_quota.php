@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 const OPNG_USER_QUOTA_BYTES = 100 * 1024 * 1024;
 const OPNG_DEFAULT_GLOBAL_QUOTA_BYTES = 10 * 1024 * 1024 * 1024;
+const OPNG_GUEST_QUOTA_PERCENT = 90;
 
 /**
  * Global paste-text quota. Override with OPNG_STORAGE_QUOTA_BYTES (bytes).
@@ -21,22 +22,12 @@ function global_storage_quota_bytes(): int
 }
 
 /**
- * Current total bytes of paste text, or null when the query fails.
- *
- * Maintenance/reconciliation helper. Request paths use the O(1) counter
- * functions below instead of scanning `entries` on every write.
+ * Guests stop publishing before the quota is full, so nobody can block the
+ * accounts from outside (ROB-30).
  */
-function global_storage_usage(mysqli $db): ?int
+function guest_storage_quota_bytes(): int
 {
-    $result = $db->query('SELECT COALESCE(SUM(OCTET_LENGTH(text)), 0) AS used_bytes FROM entries');
-    if (!$result) {
-        return null;
-    }
-
-    $row = $result->fetch_assoc();
-    $result->free();
-
-    return is_array($row) ? (int) ($row['used_bytes'] ?? 0) : null;
+    return (int) (global_storage_quota_bytes() / 100 * OPNG_GUEST_QUOTA_PERCENT);
 }
 
 /**
@@ -103,22 +94,6 @@ function global_quota_consume(mysqli $db, int $delta): bool
     $stmt->close();
 
     return $ok;
-}
-
-/**
- * Current number of stored entries, or null when the query fails.
- */
-function global_entry_usage(mysqli $db): ?int
-{
-    $result = $db->query('SELECT COUNT(*) AS used_entries FROM entries');
-    if (!$result) {
-        return null;
-    }
-
-    $row = $result->fetch_assoc();
-    $result->free();
-
-    return is_array($row) ? (int) ($row['used_entries'] ?? 0) : null;
 }
 
 /**

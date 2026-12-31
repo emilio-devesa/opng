@@ -11,8 +11,11 @@ declare(strict_types=1);
 // free quota by deleting and restoring repeatedly.
 //
 // The purge locks resources in the global order
-// storage_counters -> users -> entries.
+// storage_counters -> users -> entries. It also deletes expired threads when
+// OPNG_EXPIRED_RETENTION_DAYS is set.
 
+require_once __DIR__ . '/entry_access.php';
+require_once __DIR__ . '/pagination_cursor.php';
 require_once __DIR__ . '/user_quota.php';
 require_once __DIR__ . '/logging.php';
 require_once __DIR__ . '/instrumentation.php';
@@ -71,14 +74,14 @@ function trash_soft_delete_thread(mysqli $db, string $entryId, int $actorId, str
     $stmt = $db->prepare(
         "UPDATE entries member
          LEFT JOIN entries root ON root.id = ?
-         SET member.deleted_at = NOW()
+         SET member.deleted_at = UTC_TIMESTAMP(), member.deleted_by = ?
          WHERE (member.id = ? OR member.root_id = ?) AND member.deleted_at IS NULL
            AND (? = 'admin' OR (? = 'user' AND root.user_id = ?))"
     );
     if (!$stmt) {
         return 0;
     }
-    $stmt->bind_param('sssssi', $rootId, $rootId, $rootId, $role, $role, $actorId);
+    $stmt->bind_param('sissssi', $rootId, $actorId, $rootId, $rootId, $role, $role, $actorId);
     $stmt->execute();
     $updated = max(0, $stmt->affected_rows);
     $stmt->close();
@@ -87,11 +90,25 @@ function trash_soft_delete_thread(mysqli $db, string $entryId, int $actorId, str
 }
 
 /**
- * Restore the whole thread. The caller has already checked ownership.
+ * Whether an author may restore a trashed thread. Threads that an
+ * administrator removed stay in the trash until an administrator restores
+ * them (SEC-32).
+ *
+ * @param array{user_id: int|null, deleted_by: int|null, ...} $thread
+ */
+function trash_author_can_restore(array $thread, int $userId): bool
+{
+    return $thread['user_id'] === $userId
+        && ($thread['deleted_by'] === null || $thread['deleted_by'] === $userId);
+}
+
+/**
+ * Restore the whole thread. With an author id, only when that author may do it;
+ * null means that the caller is an administrator.
  *
  * @return int number of restored rows
  */
-function trash_restore_thread(mysqli $db, string $entryId): int
+function trash_restore_thread(mysqli $db, string $entryId, ?int $authorId = null): int
 {
     $db->begin_transaction();
     try {
@@ -99,11 +116,12 @@ function trash_restore_thread(mysqli $db, string $entryId): int
         if (global_quota_lock($db) === null) {
             throw new RuntimeException('Global storage counter is unavailable.');
         }
-        $rootId = trash_thread_root_id($db, $entryId);
+        $thread = trash_thread_for_restore($db, $entryId);
         $updated = 0;
-        if ($rootId !== null) {
+        if ($thread !== null && ($authorId === null || trash_author_can_restore($thread, $authorId))) {
+            $rootId = $thread['id'];
             $stmt = $db->prepare(
-                'UPDATE entries SET deleted_at = NULL
+                'UPDATE entries SET deleted_at = NULL, deleted_by = NULL
                  WHERE (id = ? OR root_id = ?) AND deleted_at IS NOT NULL'
             );
             if (!$stmt) {
@@ -125,7 +143,7 @@ function trash_restore_thread(mysqli $db, string $entryId): int
 /**
  * Load one trashed thread root with the number of replies and the owner.
  *
- * @return array{id: string, user_id: int|null, topic: string, deleted_at: string, entries: int}|null
+ * @return array{id: string, user_id: int|null, topic: string, deleted_at: string, deleted_by: int|null, entries: int}|null
  */
 function trash_thread_for_restore(mysqli $db, string $entryId): ?array
 {
@@ -135,7 +153,7 @@ function trash_thread_for_restore(mysqli $db, string $entryId): ?array
     }
 
     $stmt = $db->prepare(
-        'SELECT root.id, root.user_id, root.topic, root.deleted_at,
+        'SELECT root.id, root.user_id, root.topic, root.deleted_at, root.deleted_by,
                 (SELECT COUNT(*) FROM entries child WHERE child.id = root.id OR child.root_id = root.id) AS entries
          FROM entries root
          WHERE root.id = ? AND root.deleted_at IS NOT NULL'
@@ -164,19 +182,31 @@ function trash_thread_for_restore(mysqli $db, string $entryId): ?array
         'user_id' => $row['user_id'] !== null ? (int) $row['user_id'] : null,
         'topic' => (string) ($row['topic'] ?? ''),
         'deleted_at' => (string) ($row['deleted_at'] ?? ''),
+        'deleted_by' => $row['deleted_by'] !== null ? (int) $row['deleted_by'] : null,
         'entries' => (int) ($row['entries'] ?? 0),
     ];
 }
 
 /**
- * List trashed thread roots, optionally restricted to one owner.
+ * Page of trashed thread roots that the request asks for with ?cursor=, most
+ * recent first and optionally restricted to one owner (UX-22).
  *
- * @return list<array{id: string, user_id: int|null, topic: string, deleted_at: string, date: string, entries: int, username: string}>
+ * @return array{
+ *   threads: list<array{id: string, user_id: int|null, topic: string, deleted_at: string, deleted_by: int|null, entries: int, username: string}>,
+ *   next: string|null
+ * } `next` is the cursor of the following page
  */
-function trash_list_threads(mysqli $db, ?int $ownerId = null, int $limit = 100): array
+function trash_list_threads(mysqli $db, ?int $ownerId = null, int $limit = 50): array
 {
-    $limit = max(1, min($limit, 500));
-    $sql = 'SELECT root.id, root.user_id, root.topic, root.deleted_at, root.date,
+    $cursor = null;
+    if (array_key_exists('cursor', $_GET)) {
+        $cursor = decode_entry_cursor(http_string_parameter($_GET, 'cursor', 2048, false));
+        if ($cursor === null) {
+            opng_error_redirect('error_invalid_cursor', '../error.php');
+        }
+    }
+    $params = [];
+    $sql = 'SELECT root.id, root.user_id, root.topic, root.deleted_at, root.deleted_by,
                    COALESCE(users.username, \'\') AS username,
                    (SELECT COUNT(*) FROM entries child WHERE child.id = root.id OR child.root_id = root.id) AS entries
             FROM entries root
@@ -185,20 +215,18 @@ function trash_list_threads(mysqli $db, ?int $ownerId = null, int $limit = 100):
               AND (root.root_id = root.id OR root.root_id IS NULL)';
     if ($ownerId !== null) {
         $sql .= ' AND root.user_id = ?';
+        $params[] = $ownerId;
     }
-    $sql .= ' ORDER BY root.deleted_at DESC, root.id DESC LIMIT ' . $limit;
+    if ($cursor !== null) {
+        $older = admin_keyset_condition('root.deleted_at', 'root.id', $cursor, 'older');
+        $sql .= ' AND ' . $older['sql'];
+        array_push($params, ...$older['params']);
+    }
+    // One extra row tells whether there is another page.
+    $sql .= ' ORDER BY root.deleted_at DESC, root.id DESC LIMIT ' . ($limit + 1);
 
     $stmt = $db->prepare($sql);
-    if (!$stmt) {
-        return [];
-    }
-    if ($ownerId !== null) {
-        $stmt->bind_param('i', $ownerId);
-    }
-    if (!$stmt->execute()) {
-        $stmt->close();
-        return [];
-    }
+    $stmt->execute($params);
     $result = $stmt->get_result();
     $threads = [];
     while ($row = $result->fetch_assoc()) {
@@ -207,7 +235,7 @@ function trash_list_threads(mysqli $db, ?int $ownerId = null, int $limit = 100):
             'user_id' => $row['user_id'] !== null ? (int) $row['user_id'] : null,
             'topic' => (string) ($row['topic'] ?? ''),
             'deleted_at' => (string) ($row['deleted_at'] ?? ''),
-            'date' => (string) ($row['date'] ?? ''),
+            'deleted_by' => $row['deleted_by'] !== null ? (int) $row['deleted_by'] : null,
             'entries' => (int) ($row['entries'] ?? 0),
             'username' => (string) ($row['username'] ?? ''),
         ];
@@ -215,7 +243,14 @@ function trash_list_threads(mysqli $db, ?int $ownerId = null, int $limit = 100):
     $result->free();
     $stmt->close();
 
-    return $threads;
+    $next = null;
+    if (count($threads) > $limit) {
+        array_pop($threads);
+        $last = $threads[$limit - 1];
+        $next = encode_entry_cursor(['id' => $last['id'], 'date' => $last['deleted_at']]);
+    }
+
+    return ['threads' => $threads, 'next' => $next];
 }
 
 /**
@@ -245,7 +280,184 @@ function trash_lock_accounts(mysqli $db, array $accounts): void
 }
 
 /**
- * Physically delete expired trashed threads in bounded batches.
+ * Deadlines of the scheduled purge: threads trashed longer than the retention
+ * period and, when OPNG_EXPIRED_RETENTION_DAYS is set, threads that expired
+ * longer ago than that (SEC-40).
+ *
+ * @return array<string, string> column with the date => UTC cutoff
+ */
+function trash_purge_cutoffs(?int $trashDays = null, int $marginDays = 0): array
+{
+    $cutoff = static fn (int $days): string => gmdate('Y-m-d H:i:s', time() - ($days + $marginDays) * 86400);
+    $cutoffs = ['deleted_at' => $cutoff($trashDays ?? trash_retention_days())];
+    $expiredDays = expired_retention_days();
+    if ($expiredDays !== null) {
+        $cutoffs['expires_at'] = $cutoff($expiredDays);
+    }
+
+    return $cutoffs;
+}
+
+/**
+ * Condition for the roots of the threads that passed a deadline.
+ */
+function trash_overdue_filter_sql(string $column): string
+{
+    $sql = "{$column} IS NOT NULL AND {$column} < ? AND (root_id = id OR root_id IS NULL)";
+    if ($column === 'expires_at') {
+        // A thread expires as a whole: an entry that lives longer keeps it.
+        $sql .= ' AND NOT EXISTS (
+            SELECT 1 FROM entries member
+            WHERE member.root_id = entries.id
+              AND (member.expires_at IS NULL OR member.expires_at > entries.expires_at)
+        )';
+    }
+
+    return $sql;
+}
+
+/**
+ * Count the threads that the purge should have removed already.
+ *
+ * @param array<string, string> $cutoffs see trash_purge_cutoffs()
+ */
+function trash_count_overdue(mysqli $db, array $cutoffs): ?int
+{
+    $total = 0;
+    foreach ($cutoffs as $column => $cutoff) {
+        $stmt = $db->prepare('SELECT COUNT(*) AS total FROM entries WHERE ' . trash_overdue_filter_sql($column));
+        if (!$stmt) {
+            return null;
+        }
+        $stmt->bind_param('s', $cutoff);
+        $result = $stmt->execute() ? $stmt->get_result() : false;
+        $row = $result ? $result->fetch_assoc() : null;
+        if ($result instanceof mysqli_result) {
+            $result->free();
+        }
+        $stmt->close();
+        if (!is_array($row)) {
+            return null;
+        }
+        $total += (int) ($row['total'] ?? 0);
+    }
+
+    return $total;
+}
+
+/**
+ * Delete the rows of a thread and release their storage. The caller holds the
+ * global counter lock in a transaction, so the thread cannot change meanwhile.
+ *
+ * @param string|null $column delete only the rows that have this date
+ * @return array{entries: int, bytes: int}
+ */
+function trash_delete_rows(mysqli $db, string $rootId, ?string $column = null): array
+{
+    $where = '(id = ? OR root_id = ?)' . ($column === null ? '' : " AND {$column} IS NOT NULL");
+    $stmt = $db->prepare(
+        "SELECT user_id, COALESCE(SUM(OCTET_LENGTH(text)), 0) AS bytes, COUNT(*) AS entries
+         FROM entries WHERE {$where} GROUP BY user_id"
+    );
+    if (!$stmt) {
+        throw new RuntimeException('Thread aggregate query could not be prepared.');
+    }
+    $stmt->bind_param('ss', $rootId, $rootId);
+    $result = $stmt->execute() ? $stmt->get_result() : false;
+    if (!$result instanceof mysqli_result) {
+        throw new RuntimeException('Thread aggregate result is unavailable.');
+    }
+    $accounts = [];
+    $totalBytes = 0;
+    $totalEntries = 0;
+    while ($row = $result->fetch_assoc()) {
+        $accountBytes = (int) ($row['bytes'] ?? 0);
+        $totalBytes += $accountBytes;
+        $totalEntries += (int) ($row['entries'] ?? 0);
+        if ($row['user_id'] !== null) {
+            $accounts[(int) $row['user_id']] = $accountBytes;
+        }
+    }
+    $result->free();
+    $stmt->close();
+
+    // Lock accounts in ascending id order, after the global counter and before
+    // the entries delete (ROB-15).
+    trash_lock_accounts($db, $accounts);
+
+    $delete = $db->prepare("DELETE FROM entries WHERE {$where}");
+    if (!$delete) {
+        throw new RuntimeException('Thread delete query could not be prepared.');
+    }
+    $delete->bind_param('ss', $rootId, $rootId);
+    if (!$delete->execute()) {
+        throw new RuntimeException('Thread delete failed.');
+    }
+    $delete->close();
+
+    if (!global_quota_consume($db, -$totalBytes) || !global_entry_consume($db, -$totalEntries)) {
+        throw new RuntimeException('Global counters could not be updated after the purge.');
+    }
+    foreach ($accounts as $accountId => $accountBytes) {
+        if (!user_quota_consume($db, $accountId, -$accountBytes)) {
+            throw new RuntimeException('Account counters could not be updated after the purge.');
+        }
+    }
+
+    return ['entries' => $totalEntries, 'bytes' => $totalBytes];
+}
+
+/**
+ * Delete the thread that passed a deadline first, in its own transaction.
+ *
+ * @return array{entries: int, bytes: int}|null null when none is left
+ */
+function trash_purge_next(mysqli $db, string $column, string $cutoff): ?array
+{
+    $db->begin_transaction();
+    opng_instrument_transaction_start();
+    try {
+        // The global counter serializes purge and restore, so the thread that
+        // is picked below stays the same until the commit.
+        if (global_quota_lock($db) === null) {
+            throw new RuntimeException('Global storage counter is unavailable.');
+        }
+
+        $stmt = $db->prepare(
+            'SELECT id FROM entries WHERE ' . trash_overdue_filter_sql($column)
+            . " ORDER BY {$column} ASC, id ASC LIMIT 1"
+        );
+        if (!$stmt) {
+            throw new RuntimeException('Trash root query could not be prepared.');
+        }
+        $stmt->bind_param('s', $cutoff);
+        $result = $stmt->execute() ? $stmt->get_result() : false;
+        if (!$result instanceof mysqli_result) {
+            throw new RuntimeException('Trash root result is unavailable.');
+        }
+        $root = $result->fetch_assoc();
+        $result->free();
+        $stmt->close();
+
+        // A live row is never removed by the scheduled purge.
+        $removed = is_array($root) ? trash_delete_rows($db, (string) $root['id'], $column) : null;
+        $db->commit();
+        opng_instrument_transaction_end('commit');
+
+        return $removed;
+    } catch (Throwable $exception) {
+        try {
+            $db->rollback();
+        } catch (Throwable $rollbackException) {
+            opng_log_exception('trash_purge_rollback_failed', $rollbackException);
+        }
+        opng_instrument_transaction_end('rollback');
+        throw $exception;
+    }
+}
+
+/**
+ * Physically delete the threads that passed their deadline, in bounded batches.
  *
  * Each thread is removed in its own transaction after taking the global
  * counter and its accounts in the documented order. The run stops after
@@ -261,158 +473,32 @@ function trash_purge_expired(
     int $batchSize = OPNG_TRASH_PURGE_BATCH,
     int $maxSeconds = 20
 ): array {
-    $days = $days ?? trash_retention_days();
+    $cutoffs = trash_purge_cutoffs($days);
     $batchSize = max(1, min($batchSize, 5000));
     $maxSeconds = max(1, min($maxSeconds, 300));
-    $cutoff = gmdate('Y-m-d H:i:s', time() - ($days * 86400));
     $started = time();
     $purged = 0;
     $bytes = 0;
     $threads = 0;
 
-    while ($threads < $batchSize && time() - $started < $maxSeconds) {
-        $db->begin_transaction();
-        opng_instrument_transaction_start();
-        try {
-            if (global_quota_lock($db) === null) {
-                throw new RuntimeException('Global storage counter is unavailable.');
-            }
-
-            // Pick one expired root. The global counter serializes purge and
-            // restore, so this thread's membership is stable until commit.
-            $stmt = $db->prepare(
-                'SELECT id FROM entries
-                 WHERE deleted_at IS NOT NULL AND deleted_at < ?
-                   AND (root_id = id OR root_id IS NULL)
-                 ORDER BY deleted_at ASC, id ASC
-                 LIMIT 1'
-            );
-            if (!$stmt) {
-                throw new RuntimeException('Trash root query could not be prepared.');
-            }
-            $stmt->bind_param('s', $cutoff);
-            if (!$stmt->execute()) {
-                throw new RuntimeException('Trash root query failed.');
-            }
-            $result = $stmt->get_result();
-            if (!$result instanceof mysqli_result) {
-                throw new RuntimeException('Trash root result is unavailable.');
-            }
-            $root = $result->fetch_assoc();
-            $result->free();
-            $stmt->close();
-            if (!is_array($root) || !is_string($root['id'] ?? null)) {
-                $db->commit();
-                opng_instrument_transaction_end('commit');
+    foreach ($cutoffs as $column => $cutoff) {
+        while ($threads < $batchSize && time() - $started < $maxSeconds) {
+            $removed = trash_purge_next($db, $column, $cutoff);
+            if ($removed === null) {
                 break;
             }
-            $rootId = (string) $root['id'];
-
-            // Aggregate only trashed rows of this thread. A live row is never
-            // removed by the scheduled purge.
-            $stmt = $db->prepare(
-                'SELECT user_id, COALESCE(SUM(OCTET_LENGTH(text)), 0) AS bytes, COUNT(*) AS entries
-                 FROM entries
-                 WHERE (id = ? OR root_id = ?) AND deleted_at IS NOT NULL
-                 GROUP BY user_id'
-            );
-            if (!$stmt) {
-                throw new RuntimeException('Thread aggregate query could not be prepared.');
-            }
-            $stmt->bind_param('ss', $rootId, $rootId);
-            if (!$stmt->execute()) {
-                throw new RuntimeException('Thread aggregate query failed.');
-            }
-            $result = $stmt->get_result();
-            if (!$result instanceof mysqli_result) {
-                throw new RuntimeException('Thread aggregate result is unavailable.');
-            }
-            $accounts = [];
-            $totalBytes = 0;
-            $totalEntries = 0;
-            while ($row = $result->fetch_assoc()) {
-                $accountId = $row['user_id'] !== null ? (int) $row['user_id'] : null;
-                $accountBytes = (int) ($row['bytes'] ?? 0);
-                $totalBytes += $accountBytes;
-                $totalEntries += (int) ($row['entries'] ?? 0);
-                if ($accountId !== null) {
-                    $accounts[$accountId] = $accountBytes;
-                }
-            }
-            $result->free();
-            $stmt->close();
-
-            if ($totalEntries === 0) {
-                $db->commit();
-                opng_instrument_transaction_end('commit');
-                break;
-            }
-
-            // Lock accounts in ascending id order, after the global counter
-            // and before the entries delete (ROB-15).
-            trash_lock_accounts($db, $accounts);
-
-            $delete = $db->prepare(
-                'DELETE FROM entries
-                 WHERE (id = ? OR root_id = ?) AND deleted_at IS NOT NULL'
-            );
-            if (!$delete) {
-                throw new RuntimeException('Trash purge query could not be prepared.');
-            }
-            $delete->bind_param('ss', $rootId, $rootId);
-            if (!$delete->execute()) {
-                throw new RuntimeException('Trash purge delete failed.');
-            }
-            $delete->close();
-
-            if (
-                !global_quota_consume($db, -$totalBytes)
-                || !global_entry_consume($db, -$totalEntries)
-            ) {
-                throw new RuntimeException('Global counters could not be updated after the purge.');
-            }
-            foreach ($accounts as $accountId => $accountBytes) {
-                if (!user_quota_consume($db, $accountId, -$accountBytes)) {
-                    throw new RuntimeException('Account counters could not be updated after the purge.');
-                }
-            }
-
-            $db->commit();
-            opng_instrument_transaction_end('commit');
-            $purged += $totalEntries;
-            $bytes += $totalBytes;
+            $purged += $removed['entries'];
+            $bytes += $removed['bytes'];
             $threads++;
-        } catch (Throwable $exception) {
-            try {
-                $db->rollback();
-            } catch (Throwable $rollbackException) {
-                opng_log_exception('trash_purge_rollback_failed', $rollbackException);
-            }
-            opng_instrument_transaction_end('rollback');
-            throw $exception;
         }
     }
 
-    $remaining = 0;
-    $stmt = $db->prepare(
-        'SELECT COUNT(*) AS total FROM entries
-         WHERE deleted_at IS NOT NULL AND deleted_at < ?
-           AND (root_id = id OR root_id IS NULL)'
-    );
-    if ($stmt) {
-        $stmt->bind_param('s', $cutoff);
-        if ($stmt->execute()) {
-            $result = $stmt->get_result();
-            $row = $result ? $result->fetch_assoc() : null;
-            if ($result instanceof mysqli_result) {
-                $result->free();
-            }
-            $remaining = is_array($row) ? (int) ($row['total'] ?? 0) : 0;
-        }
-        $stmt->close();
-    }
-
-    return ['purged' => $purged, 'bytes' => $bytes, 'threads' => $threads, 'remaining' => $remaining];
+    return [
+        'purged' => $purged,
+        'bytes' => $bytes,
+        'threads' => $threads,
+        'remaining' => trash_count_overdue($db, $cutoffs) ?? 0,
+    ];
 }
 
 /**
@@ -455,53 +541,7 @@ function trash_purge_thread(mysqli $db, string $entryId): bool
             return false;
         }
 
-        $stmt = $db->prepare(
-            'SELECT user_id, COALESCE(SUM(OCTET_LENGTH(text)), 0) AS bytes, COUNT(*) AS entries
-             FROM entries WHERE id = ? OR root_id = ? GROUP BY user_id'
-        );
-        if (!$stmt) {
-            throw new RuntimeException('Thread aggregate query could not be prepared.');
-        }
-        $stmt->bind_param('ss', $rootId, $rootId);
-        $stmt->execute();
-        $result = $stmt->get_result();
-        $totalBytes = 0;
-        $totalEntries = 0;
-        $accounts = [];
-        while ($row = $result->fetch_assoc()) {
-            $accountId = $row['user_id'] !== null ? (int) $row['user_id'] : null;
-            $accountBytes = (int) ($row['bytes'] ?? 0);
-            $totalBytes += $accountBytes;
-            $totalEntries += (int) ($row['entries'] ?? 0);
-            if ($accountId !== null) {
-                $accounts[$accountId] = $accountBytes;
-            }
-        }
-        $result->free();
-        $stmt->close();
-
-        trash_lock_accounts($db, $accounts);
-
-        $delete = $db->prepare('DELETE FROM entries WHERE id = ? OR root_id = ?');
-        if (!$delete) {
-            throw new RuntimeException('Thread delete query could not be prepared.');
-        }
-        $delete->bind_param('ss', $rootId, $rootId);
-        $delete->execute();
-        $delete->close();
-
-        if (
-            !global_quota_consume($db, -$totalBytes)
-            || !global_entry_consume($db, -$totalEntries)
-        ) {
-            throw new RuntimeException('Global counters could not be updated.');
-        }
-        foreach ($accounts as $accountId => $accountBytes) {
-            if (!user_quota_consume($db, $accountId, -$accountBytes)) {
-                throw new RuntimeException('Account counters could not be updated.');
-            }
-        }
-
+        trash_delete_rows($db, $rootId);
         $db->commit();
         return true;
     } catch (Throwable $exception) {

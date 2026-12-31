@@ -1,6 +1,103 @@
 # Open Pastebin NG - Changelog
 ============================
 
+## Version 1.5.0 (2026-12-31)
+
+### Supported platform
+- **CI-06:** PHP 8.3 and MySQL 8.4 or MariaDB 11 are the minimum. PHP 8.2, MySQL 5.7 and 8.0 and MariaDB 10 are no longer accepted: the installer and the migrations stop before they change anything, and the doctor reports it. The `mbstring` and `openssl` extensions, which were already needed, are now declared. `docs/UPGRADING.md` explains the order: first the platform, then OPNG.
+
+### Broken functions and recovery
+- **ROB-24:** guests can reply again. The reply form now shows the CAPTCHA that the server already required, in image and text form.
+- **ROB-25:** `tools/restore.php` and the container `restore.sh` read encrypted external copies (`.enc`, both `OPNGBK1` and `OPNGBK2`) with `OPNG_BACKUP_KEY`. The checksum covers the decrypted SQL.
+- **ROB-26:** *Purge expired threads now* works from the admin trash: the form asks for the confirmation, password and MFA code that the server required. The install guides schedule `tools/trash_purge.php`, and the doctor warns when trashed threads outlive their retention period.
+- **ROB-28:** `tools/restore.php` and `tools/migrate.php` accept the migration account through `OPNG_INSTALL_DB_*`, so they work with the recommended DML-only runtime account. Restore checks its privileges before touching any data.
+- **ROB-38:** the home page sends its security headers and request ID even when PHP output buffering is off.
+- **SEC-42:** `tools/backup.php` creates the dump readable only by its owner.
+- **SEC-43:** `tools/restore.php` always deletes its temporary credentials file, quotes special characters in the password, and never lets `~/.my.cnf` redirect the restore to another server.
+
+### Access, sessions and moderation
+- **Every administrator must set up a second factor** when signing in, not only the first one. If `OPNG_MFA_KEY` is missing the others can still sign in, and the doctor fails (OPS-02).
+- **SEC-45:** each authentication code works once.
+- **SEC-37:** second-factor attempts also have a limit per account, and an IPv6 `/64` counts as one client in every rate limit. Trusted proxies match however their IPv6 address is written.
+- **SEC-36/ROB-39:** showing a setup key requires the password. MFA can be moved to another device, and the previous one works until the new one is confirmed; it can no longer be turned off.
+- **SEC-32:** authors can restore the threads that they removed, but not the ones that an administrator removed.
+- **SEC-33:** trashed and expired pastes can no longer be edited from a form that was already open.
+- **SEC-34:** editing somebody else's paste is recorded in the audit log.
+- **SEC-35:** a revoked session loses its identity on the first request of every page.
+- **SEC-46:** resetting a password revokes the API tokens of the account, and changing it offers to do so.
+- **SEC-47:** the thread history lists only the entries that the visitor can open.
+- **SEC-38:** signing in and asking for a reset link take the same time for registered and unknown addresses; the reset message is sent after the response.
+- **SEC-39:** wrong CAPTCHAs no longer use up the reset attempts of somebody else's account.
+- **SEC-48/ROB-32:** registering a username that is taken, or that passes for an anonymous author or the staff, says that it is not available.
+- **PERF-22:** the redundant `idx_entries_date` index is gone.
+- The code that remembered the page to return to after signing in was removed: no page ever used it.
+
+### Data, expiry and backups
+- **ROB-31:** every date is stored and compared in UTC, whatever the time zone of the server, and shown in the time zone of each visitor. API tokens expire at the exact time, the trash keeps threads for the whole retention period, and SQL backups declare their time zone. `docs/UPGRADING.md` explains how to convert dates that earlier versions stored in local time.
+- **ROB-27:** deleting an account with its pastes keeps the replies of other people as threads of their own. Migration `0012_orphan_threads` repairs the ones that earlier versions left without a thread, which their authors could not delete.
+- **ROB-40:** `tools/link_legacy_replies.php` gives a linked reply the visibility, expiry and password of its thread, and the dry run shows them.
+- **SEC-40:** `OPNG_EXPIRED_RETENTION_DAYS` makes the daily purge delete expired pastes. It is off by default, and the form says whether expired text is deleted or only hidden.
+- **SEC-41:** copies in S3-compatible storage are encrypted with `OPNG_BACKUP_KEY` like local ones, and their checksum is uploaded next to them. The doctor warns when the provider could read them.
+- **ROB-29:** the doctor and the dashboard warn when the text approaches the size limit of SQL backups. Copies started from the panel have the same time limit as the rest.
+- **ROB-30:** guests stop publishing at 90% of the storage quota, so they cannot use up the space of registered users. A full quota no longer makes the health check fail: it answers `"storage":"low"`.
+- **ROB-33:** the dashboard works when the stored totals are wrong, says so, and computes its figures from one snapshot.
+- **ROB-36:** two installers or migrations at the same time wait for each other.
+- **SEC-44:** `tools/seed.php` asks for confirmation, stops if the database has accounts that it did not create, and gives the sample accounts a random password.
+- **SEC-49:** the log no longer keeps the text of the mail server's rejections, which often repeats the address. Recipients are identified with the `OPNG_HASH_KEY` hash.
+- **SEC-50:** the SMTP user and password are never sent without encryption, except to the same machine. `OPNG_MAIL_SMTP_VERIFY_PEER`, which had no effect, is gone: certificates are always verified.
+
+### Editing, search and administration
+- **UX-15:** when a paste, an edit or a reply is rejected (wrong CAPTCHA, expired session, a limit), the form comes back with the text, the topic and the options. Only the protection password must be typed again.
+- **ROB-35:** if somebody else changed a paste meanwhile, saving shows the stored version next to yours instead of overwriting it.
+- **ROB-34:** texts and topics that are too long, or that are not valid UTF-8, get the exact reason. Editing no longer removes a line break at the beginning of the text.
+- **UX-16:** the search leaves out the words that the database does not index, and says which. Before, a single short or common word made it find nothing, even with the exact title. If no word is left, it finds the topics that begin with the text. The administrator search and the API do the same.
+- **UX-17:** in the search results of the panel, each entry links to its page and has its own delete button, and users show their ID. A dialog no longer opens while the user ID is missing. Without JavaScript the forms of the dialogs are part of the page.
+- **UX-19:** every audited action has a readable name in the six languages, on both audit pages. The action filter is a list, and a username made of digits can be found.
+- **UX-21:** expired API tokens are shown as expired. The write permission, which never did anything, can no longer be chosen.
+- **UX-22:** the trash has pages; it stopped at 100 threads.
+- **UX-26:** the searches of the panel no longer offer a previous page on the first one.
+- **ROB-37:** `HEAD` requests get the same answer as `GET` instead of a 405.
+- **SEC-51:** unlisted, private and protected entries and the account pages ask search engines not to list them. There is a `robots.txt` and an icon.
+
+### Phones, accessibility and themes
+- **UX-14:** no page is wider than a phone screen. The header and the long buttons wrap, and tables scroll on their own.
+- **UX-18:** the code and the audit tables can be scrolled with the keyboard.
+- **UX-20:** the first visit follows the light or dark theme of the system. The theme and language controls work when the browser blocks local storage. The theme no longer fades in: while it did, the text of a dark page could start dark and unreadable.
+- **UX-23:** the spoken CAPTCHA is read in the language of the page. Changing the challenge no longer reloads the form.
+- **UX-25:** copying works over plain HTTP. If the browser does not allow it, the code is selected and the message gives the keyboard shortcut.
+- **UX-27:** the command in the sample-data dialog can be read in the light theme.
+- **UX-28:** the text of the fields is larger on touch screens. An iPhone enlarged the whole page when a field was touched, and the page no longer fitted the screen.
+- **PERF-21:** the highlighter is downloaded once, with the version in its address, so an update does not leave the old one in the browser cache.
+- **PERF-23:** reading does not start a session. The home page, the pastes and the error pages send no cookie to visitors who do not have one, so crawlers no longer fill the session directory, which is in memory in the container.
+- **HYG-22:** a class name after `new` is highlighted as a class in PHP code. The bundled highlighter had lost two characters since 1.0.0; it is now rebuilt from its package.
+
+### Tools and diagnosis
+- **OPS-02:** the doctor also checks the PHP extensions, the version of the database, the privileges of its account and the storage quota, and explains that `src/config.php` is missing instead of ending with a fatal error.
+- **OPS-05:** every command-line tool answers `--help` and refuses an option that it does not know. Before, `backup_external.php --help` made a real backup and `migrate.php --help` applied the migrations.
+- **SEC-52:** `tools/create_admin.php` hides what is typed before it asks for the password. An answer that arrived at once, from a script for example, was shown on the screen.
+- **DOC-05:** the uninstall guide covers the database, its accounts, the backups and the keys. Following the old one left the accounts and the email addresses behind.
+- **DOC-06:** `src/config.example.php` documents every setting, and the guides no longer contradict each other on versions, extensions and support.
+
+### Deployment
+- **OPS-07:** the container image starts under Docker with the documented `--read-only` and `--tmpfs` options. The unprivileged user could not write to the temporary file systems there, so the container stopped at once. Apple Container was not affected.
+- **OPS-08:** the image starts whatever the permissions of the checkout that it is built from. With private files (`umask 077`), as the quick start of the website creates them, the application could not read its own configuration and the container stopped. The published images were not affected.
+- **ROB-38/OPS-04:** each web server profile is the only source of the security headers, so they are no longer duplicated, and a test compares the five copies. The Apache virtual host blocks internal files by itself, without `.htaccess`. Hidden-file rules allow `/.well-known/`, which certificate renewal needs.
+- **UX-24:** missing `.php` pages show the localized 404 document on Apache, Nginx and the container.
+- **PERF-20:** the container image compresses CSS, JavaScript, JSON and SVG.
+- **OPS-03:** `stop.sh`, `backup.sh` and `restore.sh` use the container names of `opng.env` and accept `--env FILE`; `start.sh` honours `OPNG_IMAGE` and quoted values from that file.
+- **DOC-03:** the upgrade guide no longer excludes the bundled libraries from the copy.
+- **OPS-06:** the code of the container image belongs to root, so the application cannot change it even without `--read-only`. The base image is pinned by digest, and the start warns when the database lacks a migration of the image.
+- **HYG-20:** `tools/build_release.sh` packages the last commit and stops if there are changes that are not committed; it used to copy whatever was on the disk. The panel offers the sample data only when the tool that loads it is there.
+
+### Continuous integration
+- **CI-03:** one pipeline publishes a version: tests, classic archives, container image and, only at the end, the GitHub Release with every file. `latest` never moves backwards. Run it again from a tag to rebuild that version; it replaces the manual *Release assets* workflow.
+- **CI-04:** CI builds and starts the image on `linux/amd64` and `linux/arm64`, and sends the same requests through Apache, Nginx and the container.
+- **CI-05:** external actions are pinned to a commit, only the publishing jobs get write permissions, and Dependabot proposes updates: every week for the base image and every month for the rest.
+- **CI-07:** every job has a time limit, and the syntax check also covers the tests.
+- **HYG-18:** a new HTTP suite submits the forms exactly as visitors receive them. The accessibility check also covers a phone, the editor, the searches and the audit log.
+- `tests/release_contract_test.php` compares `composer.json`, the CI matrix, the image and the guides with the platform, the version and the settings that the code declares.
+- **HYG-19/HYG-21:** functions, texts and styles that nothing used are gone, `tools/build_vendor.sh` rebuilds the bundled libraries, and the recovery pages no longer choose a translation by comparing English sentences.
+
 ## Version 1.4.0 (2026-12-05)
 
 ### Maintenance and hardening

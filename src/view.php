@@ -4,12 +4,12 @@ require_once __DIR__ . '/bootstrap.php';
 // Paste view.
 //   - "Edit" (real UPDATE): only visible to the author or an admin → update.php (U1)
 //   - "Reply" (creates a new RE: paste): always available → submit.php
-session_start_secured();
-require("includes/rules.php");
+session_resume_secured();
 require("includes/paste_permissions.php");
 require("includes/account_role.php");
 require("includes/thread.php");
 require_once("includes/entry_access.php");
+require_once("includes/paste_form.php");
 require_once("includes/pagination_cursor.php");
 $asset_version = opng_asset_version();
 
@@ -18,12 +18,6 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
     header('Allow: GET');
     exit;
 }
-
-// Get the user role and ID (when authenticated)
-$role = $_SESSION['role'] ?? 'guest';
-$user_id = $_SESSION['user_id'] ?? null;
-$role = is_string($role) ? $role : 'guest';
-$user_id = http_positive_integer($user_id);
 
 // Validate and fetch the ID
 $id = http_string_parameter($_GET, 'id', 255, false);
@@ -36,6 +30,7 @@ $db = db_connect();
 if (!$db) {
     opng_error_redirect('error_database_unavailable');
 }
+['id' => $user_id, 'role' => $role] = current_viewer($db);
 
 // Fetch the entry from the database
 $array = null;
@@ -65,7 +60,6 @@ try {
     $array = $result->fetch_assoc();
     $result->free();
     $stmt->close();
-    $role = refresh_account_role($db) ?? 'guest';
 } catch (mysqli_sql_exception | RuntimeException $exception) {
     error_log('OPNG view.php: ' . $exception->getMessage());
     if (isset($stmt) && $stmt instanceof mysqli_stmt) {
@@ -85,7 +79,7 @@ if (!$array) {
 if (
     entry_is_deleted($array)
     || entry_is_expired($array)
-    || !entry_visibility_allows($array, $user_id, (string) $role)
+    || !entry_visibility_allows($array, $user_id, $role)
 ) {
     $db->close();
     opng_error_redirect('error_entry_not_found');
@@ -101,7 +95,6 @@ $language = trim($array['language']);
 
 // Keep line counting constant-memory for large, newline-heavy pastes.
 $line_count = substr_count($array['text'], "\n") + 1;
-$textarea_rows = min(max($line_count, 10), 50);
 // Rendering one number per line produces ~8 MB of HTML for a newline-heavy
 // 1 MiB paste. Cap the gutter; the code itself is always shown in full.
 const OPNG_MAX_RENDERED_LINE_NUMBERS = 5000;
@@ -116,11 +109,10 @@ $text_bytes = strlen($array['text']);
 $selected_language = $language === 'Java/C/C++' ? 'C++' : $language;
 
 // Permissions, separating edit (author/admin) from delete (admin or author)
-$current_user_id = $user_id;
 $owner_id = $array['user_id'] !== null ? (int) $array['user_id'] : null;
-$can_edit = paste_owner_can_manage($current_user_id, (string) $role, $owner_id);
+$can_edit = paste_owner_can_manage($user_id, $role, $owner_id);
 $root_owner_id = isset($array['root_owner_id']) ? (int) $array['root_owner_id'] : null;
-$can_delete = paste_owner_can_manage($current_user_id, (string) $role, $root_owner_id);
+$can_delete = paste_owner_can_manage($user_id, $role, $root_owner_id);
 $is_thread_root = (int) ($array['depth'] ?? 0) === 0;
 $visibility_value = entry_visibility_valid($array['visibility'] ?? null)
     ? (string) $array['visibility']
@@ -131,9 +123,10 @@ $expires_at_value = is_string($array['expires_at'] ?? null) && $array['expires_a
     : null;
 $has_protection = entry_requires_unlock($array);
 
-$csrf_token = csrf_token();
+$csrf_token = $can_delete ? csrf_token() : '';
 $lang_attr = 'en';
 $page_title = $array['topic'];
+$noindex = $visibility_value !== 'public' || $has_protection;
 $base = '';
 // Messages arriving through ?msg= (for example after creating or editing the paste).
 $flash_message = http_string_parameter($_GET, 'msg', 128) ?? '';
@@ -171,6 +164,9 @@ if (!in_array($tab, $valid_tabs, true)) {
 }
 if ($tab === 'edit' && !$can_edit) { $tab = 'view'; }
 if ($tab === 'history' && !$has_relation) { $tab = 'view'; }
+if ($tab === 'edit' || $tab === 'reply') {
+    session_start_secured(); // for the form
+}
 
 $rules = [];
 if ($tab === 'edit' || $tab === 'reply') {
@@ -193,7 +189,7 @@ if ($tab === 'history') {
     }
 
     try {
-        $thread_page = thread_fetch_page($db, $thread_root_id, $thread_cursor);
+        $thread_page = thread_fetch_page($db, $thread_root_id, $thread_cursor, $user_id, $role);
         $thread_nodes = $thread_page['nodes'];
         $thread_truncated = $thread_page['truncated'];
         $thread_next_cursor = $thread_page['next_cursor'];
@@ -206,12 +202,12 @@ if ($tab === 'history') {
             $thread_cursor !== null
             && !isset($thread_grouped['by_id'][$thread_root_id])
         ) {
-            $root_stmt = $db->prepare('SELECT topic FROM entries WHERE id = ?');
+            $reachable = entry_reachable_filter_sql('entries', $user_id, $role);
+            $root_stmt = $db->prepare('SELECT topic FROM entries WHERE id = ? AND ' . $reachable['sql']);
             if (!$root_stmt) {
                 throw new RuntimeException('Thread root lookup could not be prepared.');
             }
-            $root_stmt->bind_param('s', $thread_root_id);
-            $root_stmt->execute();
+            $root_stmt->execute([$thread_root_id, ...$reachable['params']]);
             $root_row = $root_stmt->get_result()->fetch_assoc();
             $root_stmt->close();
             if (is_array($root_row) && is_string($root_row['topic'] ?? null)) {
@@ -294,7 +290,7 @@ require(__DIR__ . "/includes/layout_header.php");
                 <div><dt data-i18n="id">ID:</dt><dd><?php echo htmlspecialchars($array['id'], ENT_QUOTES, 'UTF-8'); ?></dd></div>
                 <div><dt data-i18n="visibility_label">Visibility:</dt><dd data-i18n="<?php echo htmlspecialchars($visibility_key, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars(ucfirst($visibility_value), ENT_QUOTES, 'UTF-8'); ?></dd></div>
                 <?php if ($expires_at_value !== null): ?>
-                <div><dt data-i18n="expiry_label">Expires:</dt><dd><?php echo opng_datetime_html($expires_at_value, null, true); ?></dd></div>
+                <div><dt data-i18n="expiry_label">Expires:</dt><dd><?php echo opng_datetime_html($expires_at_value); ?></dd></div>
                 <?php endif; ?>
                 <?php if ($has_protection): ?>
                 <div><dt data-i18n="protection_status_label">Protection:</dt><dd data-i18n="protection_status_enabled">Password protected</dd></div>
@@ -304,7 +300,7 @@ require(__DIR__ . "/includes/layout_header.php");
                 <?php if ($show_line_numbers): ?>
                 <pre class="line-numbers" aria-hidden="true"><?php for ($line = 1; $line <= $line_count; $line++) { echo $line . ($line < $line_count ? "\n" : ""); } ?></pre>
                 <?php endif; ?>
-                <pre class="code-content"><code id="code-block"<?php echo $highlight_language_class !== '' ? ' class="' . htmlspecialchars($highlight_language_class, ENT_QUOTES, 'UTF-8') . '"' : ''; ?>><?php echo htmlspecialchars($array['text'], ENT_QUOTES, 'UTF-8'); ?></code></pre>
+                <pre class="code-content" tabindex="0" role="group" aria-labelledby="paste-code-title"><code id="code-block"<?php echo $highlight_language_class !== '' ? ' class="' . htmlspecialchars($highlight_language_class, ENT_QUOTES, 'UTF-8') . '"' : ''; ?>><?php echo htmlspecialchars($array['text'], ENT_QUOTES, 'UTF-8'); ?></code></pre>
             </div>
             <?php if (!$show_line_numbers): ?>
             <p class="line-numbers-notice" data-i18n="line_numbers_hidden">Line numbers are hidden for pastes with more than 5,000 lines to keep the page responsive.</p>
@@ -329,7 +325,7 @@ require(__DIR__ . "/includes/layout_header.php");
                     <button id="copy-button" type="button" data-i18n="copy" class="copy-button">Copy</button>
                     <p id="copy-status" role="status" aria-live="polite" class="copy-status"></p>
                     <span id="copy-copied-message" data-i18n="copied" hidden>Copied!</span>
-                    <span id="copy-error-message" data-i18n="copy_error" hidden>Could not copy the code. Check clipboard permissions and try again.</span>
+                    <span id="copy-error-message" data-i18n="copy_error" hidden>The browser did not copy the code. It is selected: press Ctrl+C, or ⌘C on a Mac.</span>
                 </div>
                 <?php if ($can_delete): ?>
                 <button type="button" class="danger delete-paste-open" data-delete-paste-open aria-haspopup="dialog" aria-controls="delete-paste-dialog">
@@ -369,94 +365,34 @@ require(__DIR__ . "/includes/layout_header.php");
         <?php if ($tab === 'edit' && $can_edit): ?>
         <section class="box" aria-labelledby="edit-title">
             <h2 id="edit-title" data-i18n="edit:">Edit:</h2>
-            <form method="post" action="update.php" class="editor-form">
-                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token, ENT_QUOTES, 'UTF-8'); ?>">
-                <input type="hidden" name="input_ID" value="<?php echo htmlspecialchars($array['id'], ENT_QUOTES, 'UTF-8'); ?>">
-                <label for="edit_topic" data-i18n="topic:">Topic:</label>
-                <input id="edit_topic" type="text" name="input_topic" maxlength="255" value="<?php echo htmlspecialchars($array['topic'], ENT_QUOTES, 'UTF-8'); ?>" required>
-                <label data-i18n="select_language:" for="edit_language">Select language:</label>
-                <select id="edit_language" name="input_language" required>
-                    <?php foreach ($rules as $rule_name => $rule): ?>
-                        <option value="<?php echo htmlspecialchars($rule_name, ENT_QUOTES, 'UTF-8'); ?>" <?php echo ($rule_name === $selected_language) ? "selected" : ""; ?>>
-                            <?php echo htmlspecialchars($rule_name, ENT_QUOTES, 'UTF-8'); ?>
-                        </option>
-                    <?php endforeach; ?>
-                </select>
-                <?php if ($is_thread_root): ?>
-                <fieldset class="access-options">
-                    <legend data-i18n="access_options">Access and lifetime</legend>
-                    <div class="field-label-row">
-                        <label for="edit_visibility" data-i18n="visibility_label">Visibility:</label>
-                        <button class="field-help-trigger" type="button" data-help-trigger aria-label="Visibility help" title="Visibility help" aria-expanded="false" aria-controls="edit-visibility-help" data-i18n-aria-label="visibility_help_label" data-i18n-title="visibility_help_label"><?php echo opng_icon('info'); ?></button>
-                        <span id="edit-visibility-help" class="field-help-tooltip" role="note" data-i18n="visibility_help">Unlisted entries are reachable only by link. Private entries are visible to their author and administrators.</span>
-                    </div>
-                    <select id="edit_visibility" name="visibility" aria-describedby="edit-visibility-help">
-                        <?php foreach (entry_visibility_options() as $value => $label_key): ?>
-                        <option value="<?php echo htmlspecialchars($value, ENT_QUOTES, 'UTF-8'); ?>" data-i18n="<?php echo htmlspecialchars($label_key, ENT_QUOTES, 'UTF-8'); ?>"<?php echo $value === $visibility_value ? ' selected' : ''; ?>>
-                            <?php echo htmlspecialchars(ucfirst($value), ENT_QUOTES, 'UTF-8'); ?>
-                        </option>
-                        <?php endforeach; ?>
-                    </select>
-                    <label for="edit_expiry" data-i18n="expiry_label">Expires:</label>
-                    <select id="edit_expiry" name="expiry">
-                        <option value="keep" selected data-i18n="expiry_keep">Keep current expiry</option>
-                        <?php foreach (entry_expiry_options() as $value => $label_key): ?>
-                        <option value="<?php echo htmlspecialchars($value, ENT_QUOTES, 'UTF-8'); ?>" data-i18n="<?php echo htmlspecialchars($label_key, ENT_QUOTES, 'UTF-8'); ?>">
-                            <?php echo htmlspecialchars($value === 'never' ? 'Never' : $value, ENT_QUOTES, 'UTF-8'); ?>
-                        </option>
-                        <?php endforeach; ?>
-                    </select>
-                    <div class="field-label-row">
-                        <label for="edit_protection_password" data-i18n="protection_password_replace_label">New protection password (optional):</label>
-                        <button class="field-help-trigger" type="button" data-help-trigger aria-label="Password protection help" title="Password protection help" aria-expanded="false" aria-controls="edit-protection-password-help" data-i18n-aria-label="protection_password_help_label" data-i18n-title="protection_password_help_label"><?php echo opng_icon('info'); ?></button>
-                        <span id="edit-protection-password-help" class="field-help-tooltip" role="note" data-i18n="protection_password_keep_help">Leave blank to keep the current protection. Changing it applies to every reply in the thread.</span>
-                    </div>
-                    <input id="edit_protection_password" type="password" name="protection_password" maxlength="72" autocomplete="new-password" aria-describedby="edit-protection-password-help">
-                    <?php if ($has_protection): ?>
-                    <label class="confirm-check">
-                        <input type="checkbox" name="remove_protection" value="yes">
-                        <span data-i18n="protection_remove">Remove password protection</span>
-                    </label>
-                    <?php endif; ?>
-                </fieldset>
-                <?php else: ?>
-                <p class="form-help" data-i18n="reply_inherits_access">Replies inherit the thread's visibility, expiry and password protection.</p>
-                <?php endif; ?>
-                <label for="edit_text" data-i18n="text">Enter your text here</label>
-                <textarea id="edit_text" name="input_text" maxlength="1048576" rows="<?php echo $textarea_rows; ?>" cols="80" required><?php echo htmlspecialchars($array['text'], ENT_QUOTES, 'UTF-8'); ?></textarea>
-                <div class="length-meter" data-length-meter-for="edit_text" data-max-bytes="1048576">
-                    <progress class="length-meter-bar" max="1048576" value="0" aria-label="Paste length" data-i18n-aria-label="length_meter_label"></progress>
-                    <span class="length-meter-text"><span class="length-meter-value">1.00</span> <span data-i18n="length_mb_remaining">MB remaining</span></span>
-                </div>
-                <button data-i18n="save" id="edit-save" type="submit">Save changes</button>
-            </form>
+            <?php
+            paste_form_render(array_keys($rules), [
+                'mode' => 'edit',
+                'id' => $array['id'],
+                'revision' => entry_revision($array),
+                'topic' => $array['topic'],
+                'language' => $selected_language,
+                'text' => $array['text'],
+                'access' => $is_thread_root,
+                'visibility' => $visibility_value,
+                'protected' => $has_protection,
+            ]);
+            ?>
         </section>
         <?php endif; ?>
         <?php if ($tab === 'reply'): ?>
         <section class="box" aria-labelledby="reply-title">
             <h2 id="reply-title" data-i18n="reply:">Reply (new paste):</h2>
-            <form method="post" action="submit.php" class="editor-form">
-                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token, ENT_QUOTES, 'UTF-8'); ?>">
-                <input type="hidden" name="parent_id" value="<?php echo htmlspecialchars($array['id'], ENT_QUOTES, 'UTF-8'); ?>">
-                <p class="form-help" data-i18n="reply_inherits_access">Replies inherit the thread's visibility, expiry and password protection.</p>
-                <label for="reply_topic" data-i18n="topic:">Topic:</label>
-                <input id="reply_topic" type="text" name="input_topic" maxlength="255" value="RE: <?php echo htmlspecialchars($array['topic'], ENT_QUOTES, 'UTF-8'); ?>" required>
-                <label data-i18n="select_language:" for="input_language">Select language:</label>
-                <select id="input_language" name="input_language" required>
-                    <?php foreach ($rules as $rule_name => $rule): ?>
-                        <option value="<?php echo htmlspecialchars($rule_name, ENT_QUOTES, 'UTF-8'); ?>" <?php echo ($rule_name === $selected_language) ? "selected" : ""; ?>>
-                            <?php echo htmlspecialchars($rule_name, ENT_QUOTES, 'UTF-8'); ?>
-                        </option>
-                    <?php endforeach; ?>
-                </select>
-                <label for="reply_text" data-i18n="text">Enter your text here</label>
-                <textarea id="reply_text" name="input_text" maxlength="1048576" rows="<?php echo $textarea_rows; ?>" cols="80" required><?php echo htmlspecialchars($array['text'], ENT_QUOTES, 'UTF-8'); ?></textarea>
-                <div class="length-meter" data-length-meter-for="reply_text" data-max-bytes="1048576">
-                    <progress class="length-meter-bar" max="1048576" value="0" aria-label="Paste length" data-i18n-aria-label="length_meter_label"></progress>
-                    <span class="length-meter-text"><span class="length-meter-value">1.00</span> <span data-i18n="length_mb_remaining">MB remaining</span></span>
-                </div>
-                <button data-i18n="submit" id="submit" type="submit">Submit</button>
-            </form>
+            <?php
+            paste_form_render(array_keys($rules), [
+                'mode' => 'reply',
+                'id' => $array['id'],
+                'topic' => mb_strcut('RE: ' . $array['topic'], 0, OPNG_MAX_TOPIC_BYTES, 'UTF-8'),
+                'language' => $selected_language,
+                'text' => $array['text'],
+                'access' => false,
+            ]);
+            ?>
         </section>
         <?php endif; ?>
         <?php if ($tab === 'history' && $has_relation): ?>
@@ -600,9 +536,6 @@ require(__DIR__ . "/includes/layout_header.php");
         <?php endif; ?>
     </div>
     <?php if ($tab === 'view'): ?>
-    <?php if ($highlight_enabled): ?>
-    <script src="assets/vendor/highlight.min.js?v=<?php echo $asset_version; ?>" defer></script>
-    <?php endif; ?>
     <script src="assets/js/copy.js?v=<?php echo $asset_version; ?>" defer></script>
     <script src="assets/js/code-font-size.js?v=<?php echo $asset_version; ?>" defer></script>
     <?php if ($show_line_numbers): ?>
@@ -612,7 +545,5 @@ require(__DIR__ . "/includes/layout_header.php");
     <script src="assets/js/delete-paste-dialog.js?v=<?php echo $asset_version; ?>" defer></script>
     <?php endif; ?>
     <?php endif; ?>
-    <script src="assets/js/length-meter.js?v=<?php echo $asset_version; ?>" defer></script>
-    <script src="assets/js/field-help.js?v=<?php echo $asset_version; ?>" defer></script>
 
 <?php require(__DIR__ . "/includes/layout_footer.php"); ?>

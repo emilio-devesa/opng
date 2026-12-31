@@ -56,6 +56,8 @@ foreach ([
     '0008_entry_retention',
     '0009_api_tokens',
     '0010_users_reset_token_index',
+    '0011_trash_actor_and_totp_step',
+    '0012_orphan_threads',
 ] as $expected_migration) {
     if (!in_array($expected_migration, $migration_versions, true)) {
         throw new RuntimeException("The installer did not record migration {$expected_migration}.");
@@ -122,6 +124,7 @@ $expected_user_columns = [
     'id',
     'mfa_enabled',
     'mfa_enrolled_at',
+    'mfa_last_step',
     'mfa_secret',
     'password_hash',
     'reset_token',
@@ -260,8 +263,19 @@ $index = $db->query(
        AND TABLE_NAME = 'entries'
        AND INDEX_NAME = 'idx_entries_date'"
 )->fetch_assoc();
-if ($index === null) {
-    throw new RuntimeException('The entries date index is missing.');
+if ($index !== null) {
+    throw new RuntimeException('The entries date index, covered by idx_entries_cursor, was not removed.');
+}
+
+$deleted_by = $db->query(
+    "SELECT DATA_TYPE, IS_NULLABLE
+     FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE()
+       AND TABLE_NAME = 'entries'
+       AND COLUMN_NAME = 'deleted_by'"
+)->fetch_assoc();
+if ($deleted_by !== ['DATA_TYPE' => 'int', 'IS_NULLABLE' => 'YES']) {
+    throw new RuntimeException('entries.deleted_by was not added.');
 }
 
 foreach ([

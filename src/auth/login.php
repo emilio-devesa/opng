@@ -17,14 +17,6 @@ if (!in_array($_SERVER["REQUEST_METHOD"], ["GET", "POST"], true)) {
     exit;
 }
 
-// Get the redirect URL or default to index.php
-$redirect_url = http_string_parameter($_SESSION, 'redirect_after_login', 2048, false) ?? '../index.php';
-
-// (S6) Prevent open redirects: only internal relative paths are accepted
-if (preg_match('#^(?:[a-z][a-z0-9+.-]*:|//)#i', $redirect_url)) {
-    $redirect_url = '../index.php';
-}
-
 // If the user is already authenticated, redirect to the home page
 // (previously it checked $_SESSION['logged_in'], which is never set)
 if (isset($_SESSION['user_id'])) {
@@ -97,8 +89,8 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         // not consume the legitimate user's budget (SEC-03).
         $normalized_email = strtolower($email);
         $login_limits = [
-            ['login', client_ip() . '|' . $normalized_email, 5],
-            ['login_ip', client_ip(), 30],
+            ['login', rate_limit_client() . '|' . $normalized_email, 5],
+            ['login_ip', rate_limit_client(), 30],
             ['login_account', $normalized_email, 10],
         ];
 
@@ -141,13 +133,12 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             opng_error_redirect('error_auth_unavailable', '../error.php');
         }
 
-        // Perform the same bcrypt work when no account exists to reduce enumeration timing.
-        // Generate the dummy hash lazily with the current PASSWORD_DEFAULT options so
-        // it keeps matching new hashes across PHP upgrades.
-        $password_hash = $user['password_hash'] ?? password_hash('opng-timing-equalizer', PASSWORD_DEFAULT);
-        $password_is_valid = password_verify($password, $password_hash);
-
-        if ($user !== null && $password_is_valid) {
+        // An unknown address costs one hash with the current default options,
+        // the same work as checking a password, so the response time does not
+        // reveal whether the account exists (SEC-38).
+        if ($user === null) {
+            password_hash($password, PASSWORD_DEFAULT);
+        } elseif (password_verify($password, $user['password_hash'])) {
             // Successful authentication: reset failed attempts
             $_SESSION["login_attempts"] = 0;
             captcha_clear();
@@ -170,26 +161,18 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
             // A successful login clears the account-scoped buckets; the IP-wide
             // bucket keeps counting failures from other accounts on that address.
-            rate_limit_clear($db, 'login', client_ip() . '|' . $normalized_email, 600);
+            rate_limit_clear($db, 'login', rate_limit_client() . '|' . $normalized_email, 600);
             rate_limit_clear($db, 'login_account', $normalized_email, 600);
             audit_log_record($db, (int) $user['id'], 'auth.login', '');
 
-            // Administrators must present a second factor. The first (lowest
-            // id) administrator is forced to enroll on the next login; the
-            // remaining administrators may opt in from the security page.
-            $mfa_challenge = false;
-            $mfa_enroll = false;
-            if ((string) ($user['role'] ?? '') === 'admin') {
-                if ((int) ($user['mfa_enabled'] ?? 0) === 1) {
-                    $mfa_challenge = true;
-                } elseif (mfa_is_first_admin($db, (int) $user['id'])) {
-                    $mfa_challenge = true;
-                    $mfa_enroll = true;
-                }
-            }
-
-            if ($mfa_challenge) {
-                auth_begin_mfa($user, $mfa_enroll, $redirect_url);
+            // Administrators must present a second factor, or set it up now.
+            $mfa_enabled = (int) ($user['mfa_enabled'] ?? 0) === 1;
+            if (
+                ($user['role'] ?? '') === 'admin'
+                && ($mfa_enabled || mfa_enrollment_required($db, (int) $user['id']))
+            ) {
+                $mfa_enroll = !$mfa_enabled;
+                auth_begin_mfa($user, $mfa_enroll);
                 $db->close();
                 header('Location: ' . ($mfa_enroll ? 'mfa_enroll.php' : 'mfa.php'));
                 exit;
@@ -199,9 +182,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
             // (S10) Establish the session only after every factor has passed.
             auth_login_user($user);
-
-            // Redirect the user to the original page after login
-            header("Location: " . $redirect_url);
+            header('Location: ../index.php');
             exit;
         }
 

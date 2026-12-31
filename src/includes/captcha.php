@@ -196,11 +196,12 @@ function captcha_validate(?string $answer): bool
 /**
  * Build a URL that switches the CAPTCHA mode on the current page.
  *
- * The image endpoint lives in auth/, so a root-relative return path is used.
+ * The image endpoint lives in auth/, so a root-relative return path is used:
+ * the current page unless the caller names another one.
  * Only local paths are propagated to avoid turning the endpoint into an open
  * redirect.
  */
-function captcha_mode_url(string $image_src, string $mode): string
+function captcha_mode_url(string $image_src, string $mode, ?string $return = null): string
 {
     $base = strtok($image_src, '?');
     if (!is_string($base)) {
@@ -208,7 +209,7 @@ function captcha_mode_url(string $image_src, string $mode): string
     }
 
     $parameters = ['mode' => $mode];
-    $return = $_SERVER['REQUEST_URI'] ?? null;
+    $return ??= $_SERVER['REQUEST_URI'] ?? null;
     if (
         is_string($return)
         && $return !== ''
@@ -226,15 +227,15 @@ function captcha_mode_url(string $image_src, string $mode): string
  * Render the shared CAPTCHA field: image, refresh control and the accessible
  * text alternative. The caller must have an active session.
  */
-function captcha_render(string $image_src, ?string $error_id = null): void
+function captcha_render(string $image_src, ?string $error_id = null, ?string $return = null): void
 {
     $escape = static function (string $value): string {
         return htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
     };
     $text_mode = captcha_text_mode_enabled();
     $image_src_attribute = $escape($image_src);
-    $text_mode_url = $escape(captcha_mode_url($image_src, 'text'));
-    $image_mode_url = $escape(captcha_mode_url($image_src, 'image'));
+    $text_mode_url = $escape(captcha_mode_url($image_src, 'text', $return));
+    $image_mode_url = $escape(captcha_mode_url($image_src, 'image', $return));
     $error_id = $error_id !== null && $error_id !== '' ? $escape($error_id) : null;
     $described_by = $error_id !== null ? 'captcha-help ' . $error_id : 'captcha-help';
     ?>
@@ -247,7 +248,7 @@ function captcha_render(string $image_src, ?string $error_id = null): void
                 <p class="captcha-question" data-captcha-question><?php echo $escape(captcha_text_challenge()); ?></p>
                 <p class="field-help" id="captcha-help" data-i18n="captcha_text_help">Type the result of the arithmetic question.</p>
                 <button type="button" class="captcha-listen" hidden data-i18n="captcha_listen">🔊 Listen to the question</button>
-                <a class="refresh-captcha" href="<?php echo $escape(captcha_mode_url($image_src, 'text') . '&refresh=1'); ?>" data-i18n="refresh_captcha">🔄 Refresh</a>
+                <a class="refresh-captcha" href="<?php echo $escape(captcha_mode_url($image_src, 'text', $return) . '&refresh=1'); ?>" data-i18n="refresh_captcha">🔄 Refresh</a>
             </div>
             <a class="captcha-mode-link" href="<?php echo $image_mode_url; ?>" data-i18n="captcha_use_image">Use the image challenge instead</a>
         <?php else : ?>

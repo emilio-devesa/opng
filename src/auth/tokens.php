@@ -67,15 +67,12 @@ require(__DIR__ . '/../includes/layout_header.php');
             <form method="post" action="tokens_action.php" class="auth-form" autocomplete="off">
                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
                 <input type="hidden" name="action" value="create">
+                <?php // The API only reads, so there is no other scope to choose. ?>
+                <input type="hidden" name="scopes[]" value="read">
                 <p>
                     <label for="token_name" data-i18n="api_token_name">Token name:</label>
                     <input id="token_name" type="text" name="name" maxlength="80" required>
                 </p>
-                <fieldset class="access-options">
-                    <legend data-i18n="api_token_scopes">Scopes</legend>
-                    <label><input type="checkbox" name="scopes[]" value="read" checked> <span data-i18n="api_scope_read">Read entries</span></label>
-                    <label><input type="checkbox" name="scopes[]" value="write"> <span data-i18n="api_scope_write">Write (reserved)</span></label>
-                </fieldset>
                 <p>
                     <label for="token_expiry" data-i18n="api_token_expiry">Expires:</label>
                     <select id="token_expiry" name="expires_days">
@@ -115,16 +112,15 @@ require(__DIR__ . '/../includes/layout_header.php');
                     </tr></thead>
                     <tbody>
                     <?php foreach ($tokens as $token): ?>
-                        <?php $revoked = $token['revoked_at'] !== null; ?>
                         <tr>
                             <td><?php echo htmlspecialchars($token['name'], ENT_QUOTES, 'UTF-8'); ?></td>
                             <td><?php echo htmlspecialchars($token['scopes'], ENT_QUOTES, 'UTF-8'); ?></td>
                             <td><?php echo opng_datetime_html($token['created_at']); ?></td>
                             <td><?php echo $token['last_used_at'] !== null ? opng_datetime_html($token['last_used_at']) : '<span data-i18n="api_token_never">Never</span>'; ?></td>
                             <td><?php echo $token['expires_at'] !== null ? opng_datetime_html($token['expires_at']) : '<span data-i18n="api_token_never">Never</span>'; ?></td>
-                            <td data-i18n="<?php echo $revoked ? 'api_token_status_revoked' : 'api_token_status_active'; ?>"><?php echo $revoked ? 'Revoked' : 'Active'; ?></td>
+                            <td data-i18n="api_token_status_<?php echo $token['status']; ?>"><?php echo ucfirst($token['status']); ?></td>
                             <td>
-                                <?php if (!$revoked): ?>
+                                <?php if ($token['status'] === 'active'): ?>
                                 <form method="post" action="tokens_action.php" class="inline-form" autocomplete="off">
                                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
                                     <input type="hidden" name="action" value="revoke">

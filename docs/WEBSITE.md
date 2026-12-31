@@ -16,9 +16,11 @@ The `gh-pages` branch contains only the published site:
 | Path | Purpose |
 |---|---|
 | `index.html` | Single-page project site |
+| `404.html` | Page for addresses that do not exist |
 | `quick-start.sh` | Local classic and Apple Container recipes pinned to the advertised release |
 | `assets/site.css` | Site styles and dark-mode support |
 | `assets/site.js` | Theme toggle, mobile navigation, copy buttons and sticky-header state |
+| `assets/favicon.svg` | Icon of the site |
 | `assets/screenshots/` | Screenshots copied from the repository `screenshots/` directory |
 | `.nojekyll` | Disables Jekyll processing so all static files are served as-is |
 

@@ -1,5 +1,10 @@
 # v1.3 development: interim containment (S01/S02, D01/D02)
 
+> **Historical document.** These were temporary measures for installations that
+> were exposed while version 1.3 was being developed. Version 1.3.0 fixed the four
+> findings (see [`CHANGELOG.md`](../CHANGELOG.md)), so do not apply any of this to
+> a current installation. For backups read [BACKUP-RESTORE.md](BACKUP-RESTORE.md).
+
 For a development-only installation with no external exposure, record that
 decision internally and keep local test flows available. Check the effective
 listener separately: a wildcard bind is not a loopback-only bind, nor is it

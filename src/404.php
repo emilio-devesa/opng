@@ -8,7 +8,7 @@ require_once __DIR__ . '/bootstrap.php';
 // Custom not-found document for Apache ErrorDocument and Nginx error_page
 // (ROB-13). It renders the shared layout with the localized catalog and never
 // touches the database, so it also works while the database is unavailable.
-session_start_secured();
+session_resume_secured();
 http_response_code(404);
 header('Cache-Control: no-store, private, max-age=0');
 header('Content-Type: text/html; charset=UTF-8');

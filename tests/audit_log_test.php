@@ -128,6 +128,34 @@ if (
     $failures[] = 'The admin panel does not render the latest audit entries';
 }
 
+// UX-19: every recorded action has a readable name in every language.
+$recorded = [];
+foreach (['src', 'tools'] as $directory) {
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root . '/' . $directory)) as $file) {
+        if ($file->getExtension() === 'php' && $file->getFilename() !== 'audit_log.php') {
+            preg_match_all(
+                "/'((?:api_token|auth|backup|database|entry|trash|user)\\.(?!php')[a-z_]+)'/",
+                (string) file_get_contents($file->getPathname()),
+                $matches
+            );
+            array_push($recorded, ...$matches[1]);
+        }
+    }
+}
+if (count(array_unique($recorded)) < 31) {
+    $failures[] = 'The search for recorded audit actions finds fewer than there are';
+}
+foreach (array_diff($recorded, OPNG_AUDIT_ACTIONS) as $action) {
+    $failures[] = "The audit action {$action} is missing in OPNG_AUDIT_ACTIONS";
+}
+foreach (OPNG_SUPPORTED_LOCALES as $locale) {
+    foreach (OPNG_AUDIT_ACTIONS as $action) {
+        if (!isset(opng_catalog($locale)[audit_action_key($action)])) {
+            $failures[] = "The audit action {$action} has no text in {$locale}";
+        }
+    }
+}
+
 foreach ($failures as $failure) {
     fwrite(STDERR, "FAIL: {$failure}\n");
 }

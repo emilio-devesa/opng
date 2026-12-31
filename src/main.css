@@ -4,9 +4,9 @@
    Complete stylesheet rewritten (v0.8, Phase 3) for light and dark mode.
 
    - CSS tokens in :root (light) and body.dark-mode (dark).
-   - Single theme mechanism: the .dark-mode class is applied to <body> from
-     assets/js/dark-mode.js (localStorage "theme"). The default is light
-     (no class) and dark mode is enabled with body.dark-mode.
+   - Single theme mechanism: assets/js/dark-mode.js applies the .dark-mode
+     class to <body>, from the saved choice or the system preference. Without
+     the class, or without JavaScript, the theme is light.
    - No external fonts: system fonts for text and monospace for code.
    - No libraries: plain CSS only, no frameworks.
    ========================================================================== */
@@ -15,10 +15,16 @@
 /* COLOR AND TYPOGRAPHY TOKENS */
 /* ========================= */
 :root {
+    color-scheme: light;
+
     --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
         "Helvetica Neue", Arial, sans-serif;
     --font-mono: "SFMono-Regular", ui-monospace, "JetBrains Mono", Menlo, Consolas,
         "Liberation Mono", monospace;
+
+    /* Text of the form fields; touch screens use a larger one (UX-28). */
+    --field-text: 0.95rem;
+    --field-text-small: 0.9rem;
 
     --bg: #f5f7fb;
     --surface: #ffffff;
@@ -72,6 +78,10 @@
     --shadow: 0 12px 32px rgba(23, 40, 76, 0.08);
     --shadow-soft: 0 4px 14px rgba(23, 40, 76, 0.06);
     --radius: 14px;
+}
+
+:root.dark-scheme {
+    color-scheme: dark;
 }
 
 body.dark-mode {
@@ -153,7 +163,6 @@ body {
     font-size: 16px;
     line-height: 1.65;
     -webkit-font-smoothing: antialiased;
-    transition: background-color 0.3s ease, color 0.3s ease;
 }
 
 h1,
@@ -223,12 +232,6 @@ body > h2 {
     text-align: center;
 }
 
-#Header {
-    max-width: 1080px;
-    margin: 0 auto;
-    padding: 1rem 1.25rem 0;
-}
-
 footer {
     width: 100%;
     padding: 1.5rem 1.25rem;
@@ -251,10 +254,6 @@ footer .footer-text a {
 
 footer .footer-text a:hover {
     text-decoration: underline;
-}
-
-footer .footer-version {
-    color: var(--muted);
 }
 
 /* ========================= */
@@ -302,7 +301,7 @@ form.search-form input[type="text"] {
     flex: 1;
     max-width: 360px;
     padding: 0.5rem 0.75rem;
-    font-size: 0.9rem;
+    font-size: var(--field-text-small);
 }
 
 form.search-form .search-input-wrap {
@@ -421,7 +420,8 @@ form.search-form button {
 /* TABLES — LISTING */
 /* ========================= */
 .table-scroll {
-    width: 100%;
+    /* Contains the visually hidden texts too, or they would widen the page. */
+    position: relative;
     overflow-x: auto;
     border: 1px solid var(--border);
     border-radius: var(--radius);
@@ -882,7 +882,7 @@ select,
 textarea {
     width: 100%;
     font: inherit;
-    font-size: 0.95rem;
+    font-size: var(--field-text);
     color: var(--text);
     background: var(--surface);
     border: 1px solid var(--border);
@@ -909,7 +909,7 @@ textarea {
 
 textarea[name="input_text"] {
     font-family: var(--font-mono);
-    font-size: 0.9rem;
+    font-size: var(--field-text-small);
 }
 
 .auth-page {
@@ -1404,6 +1404,9 @@ button.field-help-trigger[type="button"]:focus-visible {
 /* FIELDSETS (ADMIN) */
 /* ========================= */
 fieldset {
+    /* Browsers make fieldsets as wide as their content, so a table inside one
+       would widen the page instead of scrolling (UX-14). */
+    min-width: 0;
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--surface);
@@ -1452,15 +1455,10 @@ legend {
 
 .admin-search-form {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     align-items: end;
     gap: 0.35rem 0.5rem;
     margin-bottom: 1.25rem !important;
-}
-
-.admin-search-form {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0.35rem 0.5rem;
 }
 
 .admin-search-form label {
@@ -1489,13 +1487,6 @@ legend {
     margin: 0 !important;
 }
 
-.admin-search-form > .admin-change-role-trigger,
-.admin-search-form > .admin-delete-user-trigger {
-    grid-row: 3;
-    justify-self: start;
-    margin-top: 0.35rem;
-}
-
 .admin-search-form label {
     margin: 0 !important;
 }
@@ -1506,6 +1497,11 @@ legend {
 
 .admin-search-form > button[type="submit"] {
     justify-self: start;
+}
+
+.admin-confirm-form {
+    max-width: 34rem;
+    margin-bottom: 1.25rem;
 }
 
 .admin-select-result {
@@ -1700,7 +1696,6 @@ legend {
     width: auto;
     max-width: 100%;
     justify-self: start;
-    white-space: nowrap;
 }
 
 #Content .admin-action-trigger.danger {
@@ -1746,10 +1741,6 @@ legend {
 .admin-action-dialog pre {
     margin: 0 0 0.75rem;
     padding: 0.65rem 0.8rem;
-    overflow-x: auto;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--surface-2);
 }
 
 .admin-action-dialog fieldset {
@@ -2064,9 +2055,7 @@ legend {
     .admin-search-form > .admin-input-wrap,
     .admin-search-form > button[type="submit"],
     .admin-search-form > .admin-entry-delete-trigger,
-    .admin-search-form > .admin-entry-delete-help,
-    .admin-search-form > .admin-change-role-trigger,
-    .admin-search-form > .admin-delete-user-trigger {
+    .admin-search-form > .admin-entry-delete-help {
         grid-row: auto;
         grid-column: auto;
     }
@@ -2197,6 +2186,7 @@ legend {
 
 #SiteHeader .header-actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: flex-end;
     gap: 0.65rem;
@@ -2708,9 +2698,29 @@ footer .back-to-top:hover {
     margin: 1rem 0 0;
 }
 
+/* Without scripts nothing can open a dialog: show its form in the page. */
+:root:not(.has-scripts) dialog {
+    display: block;
+    position: static;
+    width: auto;
+    margin: 1rem 0;
+}
+
+:root:not(.has-scripts) #Content :is([aria-haspopup="dialog"], [data-admin-dialog-close], [data-delete-paste-close], [data-select-user]) {
+    display: none;
+}
+
 /* ========================= */
 /* RESPONSIVE */
 /* ========================= */
+/* Below 16px, an iPhone enlarges the page when a field takes the focus. */
+@media (pointer: coarse) {
+    :root {
+        --field-text: 1rem;
+        --field-text-small: 1rem;
+    }
+}
+
 @media (max-width: 720px) {
     #Content {
         padding: 1.5rem 0.9rem 2rem;

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+require_once(__DIR__ . '/http_input.php');
 require_once(__DIR__ . '/session.php');
 
 /**
@@ -24,4 +25,21 @@ function refresh_account_role(mysqli $db): ?string
     }
 
     return $role;
+}
+
+/**
+ * Identity of the current visitor: guests have no id.
+ *
+ * It needs an open connection because db_connect() is what revokes a stale
+ * session. Reading $_SESSION before that point would keep a revoked identity
+ * for one more request (SEC-35).
+ *
+ * @return array{id: int|null, role: string}
+ */
+function current_viewer(mysqli $db): array
+{
+    $role = refresh_account_role($db);
+    $id = $role === null ? null : http_positive_integer($_SESSION['user_id'] ?? null);
+
+    return $id === null ? ['id' => null, 'role' => 'guest'] : ['id' => $id, 'role' => $role];
 }

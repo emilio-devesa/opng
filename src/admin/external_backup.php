@@ -26,8 +26,7 @@ $db->close();
 
 $config = external_backup_config();
 $config_errors = external_backup_validate_config($config);
-// Encryption is only applied to local targets. S3 objects are uploaded as-is.
-$encryption_active = $config['target'] === 'local' && $config['key'] !== '';
+$encryption_active = $config['target'] !== 'none' && $config['key'] !== '';
 $local_backups = [];
 if ($config['target'] === 'local' && $config['directory'] !== '' && is_dir($config['directory'])) {
     $files = glob(rtrim($config['directory'], '/') . '/opng-*');
@@ -74,7 +73,9 @@ require(__DIR__ . '/../includes/layout_header.php');
         <legend data-i18n="external_backup_status">Configuration</legend>
         <dl class="metrics-grid">
             <div><dt data-i18n="external_backup_target">Target</dt><dd><?php echo htmlspecialchars($config['target'], ENT_QUOTES, 'UTF-8'); ?></dd></div>
+            <?php if ($config['target'] !== 's3'): ?>
             <div><dt data-i18n="external_backup_retention">Retention (days)</dt><dd><?php echo (int) $config['retention_days']; ?></dd></div>
+            <?php endif; ?>
             <div><dt data-i18n="external_backup_encryption">Encryption</dt><dd data-i18n="<?php echo $encryption_active ? 'external_backup_encryption_on' : 'external_backup_encryption_off'; ?>"><?php echo $encryption_active ? 'Enabled' : 'Disabled'; ?></dd></div>
             <?php if ($config['target'] === 'local'): ?>
             <div><dt data-i18n="external_backup_directory">Directory</dt><dd><code><?php echo htmlspecialchars($config['directory'], ENT_QUOTES, 'UTF-8'); ?></code></dd></div>
@@ -88,6 +89,9 @@ require(__DIR__ . '/../includes/layout_header.php');
             <li><?php echo htmlspecialchars($error, ENT_QUOTES, 'UTF-8'); ?></li>
             <?php endforeach; ?>
         </ul>
+        <?php endif; ?>
+        <?php if ($config['target'] === 's3'): ?>
+        <p class="form-help" data-i18n="external_backup_s3_retention">OPNG does not delete old copies from the bucket. Set a lifecycle rule there.</p>
         <?php endif; ?>
         <p class="form-help" data-i18n="external_backup_cli_help">Run <code>php tools/backup_external.php</code> from cron for scheduled copies.</p>
     </fieldset>

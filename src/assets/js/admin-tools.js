@@ -20,13 +20,23 @@
         }
     }
 
-    function openAdminDialog(dialog) {
+    // The button that opened the current dialog. Safari does not focus buttons
+    // on click, so the browser cannot give the focus back by itself.
+    let opener = null;
+
+    function openAdminDialog(dialog, button) {
+        // A browser cannot point to an empty field behind a modal dialog: the
+        // form would silently refuse to be sent. Check those fields first.
+        const outside = Array.from(dialog.closest("form").elements).filter(function (field) {
+            return !dialog.contains(field);
+        });
+        if (!outside.every(function (field) { return field.reportValidity(); })) return;
+
         // Always start from a clean confirmation state, but keep the values
         // that the search tables prefilled (entry and user identifiers).
         resetDialogState(dialog);
-        if (typeof dialog.showModal === "function") {
-            dialog.showModal();
-        }
+        opener = button;
+        dialog.showModal();
         focusFirstField(dialog);
     }
 
@@ -59,7 +69,7 @@
             const dialogId = openButton.getAttribute("aria-controls");
             const dialog = dialogId ? document.getElementById(dialogId) : null;
             if (dialog instanceof HTMLDialogElement) {
-                openAdminDialog(dialog);
+                openAdminDialog(dialog, openButton);
             }
             return;
         }
@@ -71,7 +81,7 @@
             if (entryId && entryField instanceof HTMLInputElement) {
                 entryField.value = entryId;
                 entryField.dispatchEvent(new Event("input", { bubbles: true }));
-                entryField.focus();
+                openAdminDialog(entryField.closest("dialog"), entryButton);
             }
             return;
         }
@@ -129,12 +139,7 @@
             // password and confirmation so reopening never resubmits them.
             dialog.addEventListener("close", function () {
                 resetDialogState(dialog);
-                const trigger = document.querySelector(
-                    `[data-admin-dialog-open][aria-controls="${dialog.id}"]`
-                );
-                if (trigger instanceof HTMLButtonElement) {
-                    trigger.focus();
-                }
+                opener?.focus();
             });
         });
     });

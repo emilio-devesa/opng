@@ -2,16 +2,17 @@
 # Build the classic shared-hosting release artifact (F2).
 #
 # Usage (from any directory):
-#   bash tools/build_release.sh [--version 1.4.0] [--output dist]
+#   bash tools/build_release.sh [--version 1.5.0] [--output dist]
 #
 # Produces:
 #   dist/opng-<version>-classic.zip
 #   dist/opng-<version>-classic.tar.gz
 #   dist/SHA256SUMS
 #
-# The package intentionally excludes tests, CI, Composer/PHPStan tooling,
-# screenshots, Git metadata and the real src/config.php. It always contains
-# src/config.example.php.
+# The package only contains committed files, so a local draft, a database dump or
+# the real src/config.php never reach it (HYG-20). It intentionally excludes
+# tests, CI, Composer/PHPStan tooling, screenshots and Git metadata, and always
+# contains src/config.example.php.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -27,7 +28,8 @@ Usage: bash tools/build_release.sh [--version VERSION] [--output DIRECTORY]
   -h, --help          Show this help
 
 The script writes opng-<version>-classic.zip, opng-<version>-classic.tar.gz
-and SHA256SUMS. It refuses to include src/config.php or development files.
+and SHA256SUMS from the last commit. It stops if there are changes that are not
+committed.
 EOT
 }
 
@@ -71,6 +73,7 @@ if [[ ! "$version" =~ ^[0-9A-Za-z][0-9A-Za-z._-]*$ ]]; then
     exit 2
 fi
 
+command -v git >/dev/null 2>&1 || { echo "ERROR: git is required to read the committed files." >&2; exit 1; }
 command -v php >/dev/null 2>&1 || { echo "ERROR: php is required to validate the package." >&2; exit 1; }
 command -v zip >/dev/null 2>&1 || { echo "ERROR: zip is required to build the classic archive." >&2; exit 1; }
 command -v tar >/dev/null 2>&1 || { echo "ERROR: tar is required to build the classic archive." >&2; exit 1; }
@@ -97,24 +100,24 @@ case "$output" in
     /|"") echo "ERROR: refusing to use an unsafe output directory: '$output'" >&2; exit 2 ;;
 esac
 
+# Only runtime, schema, operational tools and deployment documentation.
+contents=(src database tools deploy docs README.md CHANGELOG.md LICENSE)
+pending="$(git -C "$root" status --porcelain --untracked-files=all -- "${contents[@]}")" \
+    || { echo "ERROR: the package can only be built from a Git checkout." >&2; exit 1; }
+if [[ -n "$pending" ]]; then
+    echo "ERROR: these changes are not committed, so the package would not contain them:" >&2
+    echo "$pending" >&2
+    exit 1
+fi
+
 rm -rf "$stage"
 mkdir -p "$stage"
+git -C "$root" -c tar.umask=0022 archive HEAD "${contents[@]}" | tar -xf - -C "$stage"
 
-# Copy only runtime, schema, operational tools and deployment documentation.
-cp -R "$root/src" "$stage/src"
-cp -R "$root/database" "$stage/database"
-cp -R "$root/tools" "$stage/tools"
-cp -R "$root/deploy" "$stage/deploy"
-cp -R "$root/docs" "$stage/docs"
-cp "$root/README.md" "$root/CHANGELOG.md" "$root/LICENSE" "$stage/"
-
-# Never ship the real configuration or development-only tooling.
-rm -f "$stage/src/config.php"
-rm -f "$stage/tools/seed.php" "$stage/tools/build_release.sh" "$stage/tools/a11y_check.mjs"
+# Never ship development-only tooling.
+rm -f "$stage/tools/seed.php" "$stage/tools/a11y_check.mjs" "$stage/tools/build_release.sh" "$stage/tools/build_vendor.sh"
 rm -rf "$stage/deploy/apple-container"
 rm -f "$stage/docs/APPLE-CONTAINER.md"
-find "$stage" \( -name '.DS_Store' -o -name '*.log' -o -name '*.sqlite' \) -delete
-find "$stage" -type d -empty -delete
 
 if [[ ! -f "$stage/src/config.example.php" ]]; then
     echo "ERROR: src/config.example.php is missing from the package." >&2

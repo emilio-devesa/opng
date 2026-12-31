@@ -25,11 +25,11 @@ Main components:
 - `src/assets/`: JavaScript, the six translation catalogs (`lang/`) and local vendor assets. `src/main.css`: design tokens, light/dark themes and responsive layout.
 - `src/install.php`, `src/config.example.php`: CLI installer/upgrader and configuration template. `src/config.php` is local, git-ignored and never committed.
 - `database/schema.sql` and `database/migrations/NNNN_*.sql`: reference schema and ordered migrations.
-- `tools/`: CLI tools (installer, migrate, doctor, backup, external backup, restore, trash purge, audit prune, recount storage, metrics refresh, seed, benchmark, release build, a11y check). Seed and restore tools are destructive by design.
+- `tools/`: CLI tools (installer, first administrator, migrate, doctor, backup, external backup, restore, trash purge, audit prune, recount storage, metrics refresh, legacy replies, seed, benchmark, release build, vendor build, a11y check). Every PHP tool answers `--help` and refuses unknown options before it does anything. Restore is destructive by design; seed stops when the database has accounts that it did not create.
 - `tests/`: regression tests (PHP, shell, Python), including isolated database integration tests.
 - `deploy/`: Apache, Nginx and PHP-FPM profiles and the Apple Container/Docker image (`deploy/apple-container/`).
-- `docs/`: `ARCHITECTURE.md` (correctness contract for write paths), `SECURITY.md`, `UPGRADING.md`, `BACKUP-RESTORE.md`, `PERFORMANCE.md`, `INSTALL-CLASSIC.md`, `APPLE-CONTAINER.md`, `DEPLOYMENT-HTTP-TEST.md`, `PHASE-0-CONTAINMENT.md`, `WEBSITE.md`.
-- `.github/workflows/`: `ci.yml`, `container.yml`, `release.yml`, `release-assets.yml`.
+- `docs/`: `ARCHITECTURE.md` (correctness contract for write paths), `SECURITY.md`, `UPGRADING.md`, `BACKUP-RESTORE.md`, `PERFORMANCE.md`, `INSTALL-CLASSIC.md`, `APPLE-CONTAINER.md`, `DEPLOYMENT-HTTP-TEST.md`, `WEBSITE.md` and `PHASE-0-CONTAINMENT.md` (historical).
+- `.github/workflows/`: `ci.yml` (pushes and pull requests), `ci-tests.yml` (the reusable test suite), `container.yml` (the reusable image build) and `release.yml` (the only pipeline that publishes). `.github/dependabot.yml` configures the dependency updates.
 - `composer.json`, `phpstan.neon`, `phpcs.xml`: development tooling only. `package.json`: accessibility tooling only (axe, html-validate, Playwright).
 - `gh-pages` branch: the static project website. It is not part of `main`; see `docs/WEBSITE.md`.
 
@@ -38,13 +38,15 @@ These paths describe the current architecture and may evolve. Always inspect the
 ### Technical constraints
 
 - Classic shared-hosting installs must keep working without Composer, Node or containers at runtime. Composer and npm packages are development-only; do not add runtime third-party dependencies.
-- PHP: respect the supported branches and minimum patch levels enforced by `composer.json` and tested by the CI matrix. Required extensions must stay consistent between `composer.json`, the README and the doctor.
+- Platform: `src/includes/requirements.php` declares the PHP branches with their minimum patch levels, the required extensions and the minimum MySQL and MariaDB versions. The installer and the migrations refuse anything older, and `tests/release_contract_test.php` compares the declaration with `composer.json`, the CI matrix, the image and the guides.
 - Databases: MySQL and MariaDB are both tested in CI. Keep SQL portable between them unless a documented, tested exception exists (for example MySQL-only `EXPLAIN` assertions).
 - The shared interface uses a strict same-origin Content Security Policy. Keep scripts and styles in local assets; do not add inline handlers, inline styles, CDNs or external fonts.
-- Security headers exist in three deployment copies (PHP, Apache, Nginx including the container Nginx). Keep them in sync whenever one changes.
+- Security headers exist in five copies: PHP, `.htaccess`, the Apache virtual host, Nginx and the container Nginx. Each web server profile replaces the ones that PHP sends, so that every header is sent once. Change them together; a test compares them.
+- Dates are stored and compared in UTC. Every connection calls `db_configure_session()`, and pages show dates with `opng_datetime_html()`.
+- A page that only reads calls `session_resume_secured()`, which neither starts a session nor sends a cookie. Pages with a form call `session_start_secured()`.
 - Database privileges are split: the runtime account has DML only; schema changes run from the CLI with a separate migration account. Never make the web runtime require DDL privileges.
-- User-visible strings go through the translation catalogs. Update all six catalogs (English, Spanish, German, French, Portuguese, Chinese) together and keep the i18n tests passing.
-- Preserve accessibility (contrast, form error association, CAPTCHA text alternative, skip links, reduced motion) and the existing public interfaces (web routes, `/api/v1`, CLI tools, environment variables).
+- User-visible strings go through the translation catalogs. Update all six catalogs (English, Spanish, German, French, Portuguese, Chinese) together and keep the i18n tests passing. Every audited action needs its entry in `OPNG_AUDIT_ACTIONS` and its text in the six catalogs.
+- Preserve accessibility (contrast, form error association, CAPTCHA text alternative, skip links, reduced motion), the layout from 320 px, the forms without JavaScript and the existing public interfaces (web routes, `/api/v1`, `/api/v2`, CLI tools, environment variables).
 - Do not silently change database behavior, migrations, configuration defaults or public interfaces.
 - Keep the application functional on every supported deployment path: classic Apache/Nginx, Docker and Apple Container.
 
@@ -218,7 +220,7 @@ The authoritative list of checks is `.github/workflows/ci.yml` and the documenta
 
 ```bash
 composer install
-composer lint        # php -l on every PHP file in src and tools
+composer lint        # php -l on every PHP file in src, tools, tests and deploy
 composer phpcs       # PSR-12-based ruleset for src/includes
 composer phpstan     # PHPStan level 6
 for f in src/assets/js/*.js; do node --check "$f"; done
@@ -230,7 +232,7 @@ Before running `composer install` or other dependency-installation commands, che
 Specific suites:
 
 - Non-database regression tests (`tests/*_test.php`, run individually as in CI).
-- Database integration tests (installer, backup/restore, threads, storage counters, schema drift, trash, API tokens, write concurrency, lock order, query plans) write fixtures and require a disposable database. They need the explicit opt-in `OPNG_TEST_ALLOW_DATABASE_FIXTURES=1` plus `OPNG_TEST_DB_HOST`, `OPNG_TEST_DB_PORT`, `OPNG_TEST_DB_USER` and `OPNG_TEST_DB_PASS` for an account with `CREATE`/`DROP`. Never run them against a shared, production or MAMP database. `OPNG_TEST_REQUIRE_DATABASE_FIXTURES=1` turns an environmental skip into a failure.
+- Database integration tests (installer, CLI tools, backup/restore, threads, storage counters, schema drift, trash, API tokens, write concurrency, lock order, query plans and the HTTP suite `tests/http_behavior_test.py`, which submits the forms as visitors receive them) write fixtures and require a disposable database. They need the explicit opt-in `OPNG_TEST_ALLOW_DATABASE_FIXTURES=1` plus `OPNG_TEST_DB_HOST`, `OPNG_TEST_DB_PORT`, `OPNG_TEST_DB_USER` and `OPNG_TEST_DB_PASS` for an account with `CREATE`/`DROP`. Never run them against a shared, production or MAMP database. `OPNG_TEST_REQUIRE_DATABASE_FIXTURES=1` turns an environmental skip into a failure.
 - `tests/database_connection_test.php` needs `OPNG_TEST_ALLOW_CONNECTION_PROBE=1` and intentionally invalid credentials.
 - Accessibility: `npm ci`, a disposable seeded database and `node tools/a11y_check.mjs`.
 - Container and deployment contracts: `tests/container_contract_test.php`, `tests/container_migration_test.sh`, `tests/deployment_*`, `tests/release_contract_test.php`.
@@ -244,7 +246,7 @@ Approach:
 - For database changes, verify schema compatibility, migration behavior on MySQL and MariaDB, rollback implications and data integrity.
 - For security changes, verify both the intended protection and relevant negative cases.
 - For performance changes, compare behavior using representative data, measurements and query plans (`tools/benchmark_queries.php` against a disposable database). Do not assume that a theoretically simpler query or implementation is necessarily faster.
-- Do not use production data for tests. Use isolated temporary databases and fixtures. `tools/seed.php` deletes its own fixtures and creates accounts with a known password: development only.
+- Do not use production data for tests. Use isolated temporary databases and fixtures. `tools/seed.php` replaces its own accounts and entries and prints their random password: development only.
 - Never claim that a test, check or manual verification passed unless it was actually executed and its result inspected.
 - Clearly distinguish between:
   - Tests executed successfully.
@@ -306,8 +308,8 @@ A phase is complete only when its agreed acceptance criteria have been met, no r
 
 Only when the user explicitly requests it:
 
-- **Version bump**: the current single source of truth is `OPNG_VERSION` in `src/includes/version.php`. Other version references may serve different purposes and must not be updated mechanically. Inspect each occurrence and determine whether it should change for the requested release. Relevant references currently include the README (including the upgrade warning), `CHANGELOG.md`, `docs/UPGRADING.md`, `docs/APPLE-CONTAINER.md`, `docs/PERFORMANCE.md`, `deploy/apple-container/` (`Containerfile`, `start.sh`, `restore.sh`), `tools/build_release.sh`, the default tag inputs of `.github/workflows/container.yml` and `release-assets.yml`, and the `gh-pages` website. Search the whole repository for the current version string and inspect every relevant occurrence. Treat website changes on `gh-pages` as a separate branch operation; do not mix them into `main`. Before applying a bump, propose the next version (semantic versioning where appropriate), explain why it is major, minor or patch, list every file to update, identify migration, cache and release-artifact implications, and wait for approval. Afterwards verify that no stale references remain and that `tests/release_contract_test.php` and `composer lint`/`composer phpstan` still pass.
-- **Release**: tags `v*` trigger the release and container workflows. Do not create tags, publish releases, trigger or re-run release workflows, or push images unless explicitly requested.
+- **Version bump**: the current single source of truth is `OPNG_VERSION` in `src/includes/version.php`. Other version references may serve different purposes and must not be updated mechanically. Inspect each occurrence and determine whether it should change for the requested release. Relevant references currently include the README, `CHANGELOG.md`, `docs/APPLE-CONTAINER.md`, `deploy/apple-container/` (`Containerfile`, `start.sh`, `restore.sh`) and `tools/build_release.sh`, which `tests/release_contract_test.php` compares, and also `docs/UPGRADING.md`, `docs/PERFORMANCE.md` and the `gh-pages` website. Search the whole repository for the current version string and inspect every relevant occurrence. Treat website changes on `gh-pages` as a separate branch operation; do not mix them into `main`. Before applying a bump, propose the next version (semantic versioning where appropriate), explain why it is major, minor or patch, list every file to update, identify migration, cache and release-artifact implications, and wait for approval. Afterwards verify that no stale references remain and that `tests/release_contract_test.php` and `composer lint`/`composer phpstan` still pass.
+- **Release**: a `v*` tag runs `release.yml`: the tests, the classic archives, the container image and, at the end, the GitHub Release. It stops when the tag does not match `OPNG_VERSION` or `CHANGELOG.md` has no dated section for it. A published tag never moves; run the workflow from it to rebuild that version. Do not create tags, publish releases, trigger or re-run release workflows, or push images unless explicitly requested.
 - **Pull request**: inspect the full diff against the base branch and the commits included, then draft an English title and description as ready-to-copy Markdown covering summary and motivation, main changes, security/reliability/data integrity changes, migrations and compatibility, documentation changes, tests performed (and not performed), manual validation required, breaking changes, known limitations and deferred work. Include only what was actually implemented and tested.
 - Do not push, open pull requests or merge unless explicitly requested.
 

@@ -15,6 +15,7 @@ declare(strict_types=1);
 // validated by tools/doctor.php before traffic is accepted.
 
 require_once __DIR__ . '/logging.php';
+require_once __DIR__ . '/hashing.php';
 
 const OPNG_MAIL_TRANSPORTS = ['smtp', 'sendmail', 'log'];
 
@@ -29,7 +30,6 @@ const OPNG_MAIL_TRANSPORTS = ['smtp', 'sendmail', 'log'];
  *   smtp_user: string,
  *   smtp_pass: string,
  *   smtp_timeout: int,
- *   smtp_verify_peer: bool,
  *   log_path: string
  * }
  */
@@ -61,7 +61,6 @@ function opng_mail_config(): array
         'smtp_user' => (string) (getenv('OPNG_MAIL_SMTP_USER') ?: ''),
         'smtp_pass' => (string) (getenv('OPNG_MAIL_SMTP_PASS') ?: ''),
         'smtp_timeout' => $timeout === false ? 10 : (int) $timeout,
-        'smtp_verify_peer' => getenv('OPNG_MAIL_SMTP_VERIFY_PEER') !== '0',
         'log_path' => trim((string) (getenv('OPNG_MAIL_LOG') ?: '')),
     ];
 }
@@ -79,9 +78,6 @@ function opng_mail_is_deliverable(): bool
 /**
  * Configuration errors. An empty list means the selected transport is usable.
  *
- * @return list<string>
- */
-/**
  * @param array<string, mixed>|null $config
  * @return list<string>
  */
@@ -116,8 +112,13 @@ function opng_mail_validate_config(?array $config = null): array
         if (preg_match('/[\r\n]/', $config['smtp_user']) === 1) {
             $errors[] = 'OPNG_MAIL_SMTP_USER must not contain line breaks.';
         }
-        if ($config['smtp_encryption'] === 'none' && !$config['smtp_verify_peer']) {
-            $errors[] = 'TLS is disabled and certificate verification is off; enable tls or ssl.';
+        // Only this machine may receive the credentials unencrypted (SEC-50).
+        if (
+            $config['smtp_encryption'] === 'none'
+            && $config['smtp_user'] !== ''
+            && preg_match('/\A(localhost|127(\.\d{1,3}){3}|\[?::1\]?)\z/i', $config['smtp_host']) !== 1
+        ) {
+            $errors[] = 'OPNG_MAIL_SMTP_ENCRYPTION=none would send the SMTP credentials in clear text; use tls or ssl.';
         }
     }
 
@@ -230,8 +231,7 @@ function opng_mail_send(
         return false;
     }
 
-    $recipient_hash = hash('sha256', strtolower($to));
-    $context = ['transport' => $config['transport'], 'recipient' => $recipient_hash];
+    $context = ['transport' => $config['transport'], 'recipient' => opng_hash_identifier(strtolower($to))];
 
     $sent = match ($config['transport']) {
         'smtp' => opng_mail_send_smtp($config, $to, $subject, $message),
@@ -323,7 +323,7 @@ function opng_mail_send_smtp(array $config, string $to, string $subject, array $
             'host' => $host,
             'port' => $port,
             'error_number' => $error_number,
-            'error' => $error_message,
+            'error' => $error_message !== '' ? $error_message : (error_get_last()['message'] ?? ''),
         ]);
         return false;
     }
@@ -347,7 +347,10 @@ function opng_mail_send_smtp(array $config, string $to, string $subject, array $
             }
             $crypto = STREAM_CRYPTO_METHOD_TLS_CLIENT;
             if (@stream_socket_enable_crypto($socket, true, $crypto) !== true) {
-                opng_log('error', 'smtp_starttls_failed', ['host' => $host]);
+                opng_log('error', 'smtp_starttls_failed', [
+                    'host' => $host,
+                    'error' => error_get_last()['message'] ?? '',
+                ]);
                 return false;
             }
             if (opng_smtp_command($socket, 'EHLO ' . $hostname, [250], 'ehlo_tls') === null) {
@@ -442,10 +445,12 @@ function opng_smtp_expect($socket, array $codes, string $stage): ?string
     }
 
     if (!in_array($code, $codes, true)) {
+        // The text often repeats the address, so keep only the codes (SEC-49).
+        preg_match('/\A\d{3}[ -](\d\.\d{1,3}\.\d{1,3})\b/', $response, $status);
         opng_log('error', 'smtp_response_rejected', [
             'stage' => $stage,
             'code' => $code,
-            'response' => trim($response),
+            'status' => $status[1] ?? '',
         ]);
         return null;
     }

@@ -10,6 +10,8 @@ declare(strict_types=1);
 // and tools/migrate.php apply pending files in filename order and record them
 // in schema_migrations, so an instance can always report its schema version.
 
+require_once __DIR__ . '/requirements.php';
+
 const OPNG_SCHEMA_MIGRATIONS_TABLE = 'schema_migrations';
 
 function schema_migrations_table(mysqli $db): void
@@ -282,6 +284,29 @@ function schema_split_sql_stream($stream, callable $emit): void
 }
 
 /**
+ * First step of every installation or migration, before it changes anything.
+ *
+ * Refuse a platform that is no longer supported, and wait until no other
+ * installer or migration works on this database (ROB-36). The server releases
+ * the lock when the connection ends.
+ */
+function schema_lock(mysqli $db, int $timeout = 120): void
+{
+    if (!opng_php_version_supported(PHP_VERSION)) {
+        throw new RuntimeException('PHP ' . PHP_VERSION . ' is not supported. Use PHP ' . OPNG_PHP_REQUIREMENT . '.');
+    }
+    if (!opng_database_supported($db->server_info)) {
+        throw new RuntimeException(
+            "The database server {$db->server_info} is not supported. Use " . opng_database_requirement() . '.'
+        );
+    }
+    $result = $db->query("SELECT GET_LOCK(CONCAT('opng_schema_', LEFT(SHA2(DATABASE(), 256), 40)), {$timeout})");
+    if (!$result instanceof mysqli_result || (int) ($result->fetch_row()[0] ?? 0) !== 1) {
+        throw new RuntimeException('Another installation or migration is still running. Try again when it ends.');
+    }
+}
+
+/**
  * Apply every pending migration in order.
  *
  * MySQL DDL commits implicitly, so a failed migration is reported and left
@@ -291,6 +316,7 @@ function schema_split_sql_stream($stream, callable $emit): void
  */
 function schema_apply_migrations(mysqli $db, string $directory): array
 {
+    schema_lock($db);
     schema_migrations_table($db);
     $applied = schema_applied_versions($db);
     $applied_lookup = array_fill_keys($applied, true);

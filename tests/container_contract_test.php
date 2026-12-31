@@ -59,7 +59,6 @@ foreach (['entrypoint.sh', 'healthcheck.sh', 'start.sh', 'stop.sh', 'backup.sh',
 
 $dockerfile = container_file($container . '/Containerfile', $failures);
 foreach ([
-    'FROM php:8.3-fpm-alpine',
     'nginx',
     'supervisor',
     'mariadb-client',
@@ -73,7 +72,8 @@ foreach ([
     '/usr/local/etc/php-fpm.d/zz-docker.conf',
     'rm -f /var/www/opng/src/config.php',
     'cp /var/www/opng/src/config.example.php /var/www/opng/src/config.php',
-    'chmod 0600 /var/www/opng/src/config.php',
+    'chown root:www-data /var/www/opng/src/config.php',
+    'chmod 0640 /var/www/opng/src/config.php',
     '/var/lib/nginx/logs',
     'USER www-data',
     'EXPOSE 8080',
@@ -332,11 +332,20 @@ expect_container(
     str_contains($container_workflow, 'linux/arm64')
     && str_contains($container_workflow, 'linux/amd64')
     && str_contains($container_workflow, 'deploy/apple-container/Containerfile')
-    && str_contains($container_workflow, 'sbom: ${{ github.event_name != \'pull_request\' }}')
-    && str_contains($container_workflow, 'provenance: ${{ github.event_name != \'pull_request\' }}')
+    && str_contains($container_workflow, 'sbom: true')
+    && str_contains($container_workflow, 'provenance: true')
     && str_contains($container_workflow, 'type=oci')
     && str_contains($container_workflow, 'type=docker'),
     'the container workflow publishes multi-arch images with SBOM and provenance plus portable archives',
+    $failures
+);
+
+$ci_tests = container_file($root . '/.github/workflows/ci-tests.yml', $failures);
+expect_container(
+    str_contains($ci_tests, 'sh tests/deployment_http_test.sh')
+    && str_contains($ci_tests, 'platform: linux/amd64')
+    && str_contains($ci_tests, 'platform: linux/arm64'),
+    'CI starts the image on both architectures before anything is published',
     $failures
 );
 

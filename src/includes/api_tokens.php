@@ -12,6 +12,7 @@ declare(strict_types=1);
 const OPNG_API_TOKEN_PREFIX = 'opng_';
 const OPNG_API_TOKEN_SCOPES = ['read', 'write'];
 const OPNG_API_TOKEN_MAX_DAYS = 365;
+const OPNG_API_TOKEN_ACTIVE_SQL = 'revoked_at IS NULL AND (expires_at IS NULL OR expires_at > UTC_TIMESTAMP())';
 
 /**
  * @return array{clear: string, hash: string}
@@ -104,13 +105,16 @@ function api_token_create(
 }
 
 /**
- * @return list<array{id: int, name: string, scopes: string, created_at: string, last_used_at: string|null, expires_at: string|null, revoked_at: string|null, username: string}>
+ * @return list<array{id: int, name: string, scopes: string, created_at: string, last_used_at: string|null, expires_at: string|null, status: 'active'|'expired'|'revoked', username: string}>
  */
 function api_token_list(mysqli $db, ?int $userId = null, int $limit = 100): array
 {
     $limit = max(1, min($limit, 500));
     $sql = 'SELECT tokens.id, tokens.user_id, tokens.name, tokens.scopes, tokens.created_at,
-                   tokens.last_used_at, tokens.expires_at, tokens.revoked_at, users.username
+                   tokens.last_used_at, tokens.expires_at, users.username,
+                   CASE WHEN ' . OPNG_API_TOKEN_ACTIVE_SQL . ' THEN \'active\'
+                        WHEN revoked_at IS NULL THEN \'expired\'
+                        ELSE \'revoked\' END AS status
             FROM api_tokens tokens
             JOIN users ON users.id = tokens.user_id';
     if ($userId !== null) {
@@ -139,7 +143,7 @@ function api_token_list(mysqli $db, ?int $userId = null, int $limit = 100): arra
             'created_at' => (string) ($row['created_at'] ?? ''),
             'last_used_at' => is_string($row['last_used_at'] ?? null) ? $row['last_used_at'] : null,
             'expires_at' => is_string($row['expires_at'] ?? null) ? $row['expires_at'] : null,
-            'revoked_at' => is_string($row['revoked_at'] ?? null) ? $row['revoked_at'] : null,
+            'status' => (string) $row['status'],
             'username' => (string) ($row['username'] ?? ''),
         ];
     }
@@ -176,6 +180,53 @@ function api_token_revoke(mysqli $db, int $tokenId, ?int $ownerId = null): bool
 }
 
 /**
+ * Number of tokens of an account that still authenticate.
+ */
+function api_token_count_active(mysqli $db, int $userId): int
+{
+    $stmt = $db->prepare(
+        'SELECT COUNT(*) AS total FROM api_tokens
+         WHERE user_id = ? AND ' . OPNG_API_TOKEN_ACTIVE_SQL
+    );
+    if (!$stmt) {
+        return 0;
+    }
+    $stmt->bind_param('i', $userId);
+    $result = $stmt->execute() ? $stmt->get_result() : false;
+    $row = $result ? $result->fetch_assoc() : null;
+    if ($result instanceof mysqli_result) {
+        $result->free();
+    }
+    $stmt->close();
+
+    return is_array($row) ? (int) ($row['total'] ?? 0) : 0;
+}
+
+/**
+ * Revoke every token of an account. The caller owns the transaction.
+ *
+ * @return int number of revoked tokens
+ */
+function api_token_revoke_all(mysqli $db, int $userId): int
+{
+    $stmt = $db->prepare(
+        'UPDATE api_tokens SET revoked_at = NOW() WHERE user_id = ? AND revoked_at IS NULL'
+    );
+    if (!$stmt) {
+        throw new RuntimeException('Token revocation query could not be prepared.');
+    }
+    $stmt->bind_param('i', $userId);
+    if (!$stmt->execute()) {
+        $stmt->close();
+        throw new RuntimeException('Token revocation query failed.');
+    }
+    $revoked = max(0, $stmt->affected_rows);
+    $stmt->close();
+
+    return $revoked;
+}
+
+/**
  * Read the bearer token from the Authorization header.
  */
 function api_token_bearer_from_server(): ?string
@@ -205,11 +256,10 @@ function api_token_authenticate(mysqli $db, ?string $token): ?array
 
     $hash = hash('sha256', $token);
     $stmt = $db->prepare(
-        'SELECT tokens.id, tokens.user_id, tokens.scopes, tokens.expires_at, tokens.revoked_at,
-                users.username, users.role
+        'SELECT tokens.id, tokens.user_id, tokens.scopes, users.username, users.role
          FROM api_tokens tokens
          JOIN users ON users.id = tokens.user_id
-         WHERE tokens.token_hash = ? LIMIT 1'
+         WHERE tokens.token_hash = ? AND ' . OPNG_API_TOKEN_ACTIVE_SQL
     );
     if (!$stmt) {
         return null;
@@ -227,18 +277,6 @@ function api_token_authenticate(mysqli $db, ?string $token): ?array
     $stmt->close();
     if (!is_array($row)) {
         return null;
-    }
-    if (is_string($row['revoked_at'] ?? null) && $row['revoked_at'] !== '') {
-        return null;
-    }
-    if (is_string($row['expires_at'] ?? null) && $row['expires_at'] !== '') {
-        try {
-            if ((new DateTimeImmutable($row['expires_at']))->getTimestamp() <= time()) {
-                return null;
-            }
-        } catch (Exception) {
-            return null;
-        }
     }
 
     $tokenId = (int) $row['id'];

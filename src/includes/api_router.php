@@ -15,9 +15,7 @@ require_once __DIR__ . '/topic_search.php';
  * v1 keeps the original OFFSET contract. v2 uses opaque cursors and rejects
  * OFFSET. Both versions share bearer authentication, the read scope, the
  * per-token rate limit, the public visibility filter and the detail route.
- */
-
-/**
+ *
  * @param array<string, mixed> $payload
  */
 function api_respond(int $status, array $payload): never
@@ -68,7 +66,10 @@ function api_listing_rows(mysqli_result $result, int $limit): array
     return ['entries' => $entries, 'has_more' => $has_more];
 }
 
-function api_list_entries_v1(mysqli $db, int $limit_value, ?string $topic_expression): never
+/**
+ * @param array{sql: string, params: list<string>}|null $search from topic_search_filter()
+ */
+function api_list_entries_v1(mysqli $db, int $limit_value, ?array $search): never
 {
     $offset_value = http_positive_integer($_GET['offset'] ?? null) ?? 0;
     if ($offset_value > 10000) {
@@ -78,10 +79,10 @@ function api_list_entries_v1(mysqli $db, int $limit_value, ?string $topic_expres
     $conditions = [entry_public_filter_sql('entries')];
     $params = [$limit_value, $offset_value];
     $types = 'ii';
-    if ($topic_expression !== null) {
-        $conditions[] = 'MATCH(entries.topic) AGAINST (? IN BOOLEAN MODE)';
-        array_unshift($params, $topic_expression);
-        $types = 's' . $types;
+    if ($search !== null) {
+        $conditions[] = $search['sql'];
+        array_unshift($params, ...$search['params']);
+        $types = str_repeat('s', count($search['params'])) . $types;
     }
 
     $stmt = $db->prepare(
@@ -117,7 +118,10 @@ function api_list_entries_v1(mysqli $db, int $limit_value, ?string $topic_expres
     ]);
 }
 
-function api_list_entries_v2(mysqli $db, int $limit_value, ?string $topic_expression): never
+/**
+ * @param array{sql: string, params: list<string>}|null $search from topic_search_filter()
+ */
+function api_list_entries_v2(mysqli $db, int $limit_value, ?array $search): never
 {
     if (array_key_exists('offset', $_GET)) {
         api_error(400, 'invalid_pagination', 'API v2 uses cursor pagination; offset is not supported.');
@@ -132,7 +136,7 @@ function api_list_entries_v2(mysqli $db, int $limit_value, ?string $topic_expres
         }
     }
 
-    $query = api_v2_listing_query($topic_expression, $cursor, $limit_value);
+    $query = api_v2_listing_query($search, $cursor, $limit_value);
     $stmt = $db->prepare($query['sql']);
     if (!$stmt) {
         throw new RuntimeException('API listing statement could not be prepared.');
@@ -291,18 +295,18 @@ function api_handle_request(string $version): never
             $limit_value = http_positive_integer($_GET['limit'] ?? null) ?? 20;
             $limit_value = min($limit_value, 100);
             $topic_filter = http_string_parameter($_GET, 'topic', OPNG_MAX_SEARCH_QUERY_BYTES);
-            $topic_expression = null;
+            $search = null;
             if ($topic_filter !== null && $topic_filter !== '') {
-                $topic_expression = topic_search_expression($topic_filter);
-                if ($topic_expression === null) {
+                $search = topic_search_filter($db, $topic_filter);
+                if ($search === null) {
                     api_error(400, 'invalid_topic', 'The topic filter is invalid.');
                 }
             }
 
             if ($version === 'v2') {
-                api_list_entries_v2($db, $limit_value, $topic_expression);
+                api_list_entries_v2($db, $limit_value, $search);
             }
-            api_list_entries_v1($db, $limit_value, $topic_expression);
+            api_list_entries_v1($db, $limit_value, $search);
         }
 
         api_show_entry($db, $segments[1]);

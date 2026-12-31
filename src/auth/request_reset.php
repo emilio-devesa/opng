@@ -8,7 +8,6 @@ require_once("../includes/mail_templates.php");
 require_once("../includes/captcha.php");
 require_once("../includes/audit_log.php");
 $asset_version = opng_asset_version();
-$service_unavailable_message = opng_error_text('error_service_unavailable');
 
 if (!in_array($_SERVER["REQUEST_METHOD"], ["GET", "POST"], true)) {
     http_response_code(405);
@@ -16,58 +15,51 @@ if (!in_array($_SERVER["REQUEST_METHOD"], ["GET", "POST"], true)) {
     exit;
 }
 
-$message = "";
+$message_key = '';
 $reset_link = null;
+$pending_mail = null;
 $response_status = 200;
 $simulation_enabled = password_reset_simulation_enabled();
 $reset_available = password_reset_available();
 $posted_email = http_string_parameter($_POST, 'email', 100) ?? '';
 
 if (!$reset_available) {
-    $message = "Password resets are unavailable for this installation. Please contact the administrator.";
+    $message_key = 'reset_unavailable';
 } elseif ($_SERVER["REQUEST_METHOD"] === "POST") {
     if (!csrf_valid($_POST['csrf_token'] ?? null)) {
-        $message = "The request could not be validated. Please reload the page and try again.";
+        $message_key = 'request_invalid';
     } elseif (
         ($email = http_string_parameter($_POST, 'email', 100)) === null
         || ($captcha_answer = http_string_parameter($_POST, 'captcha_answer', 5)) === null
     ) {
-        $message = "Please enter a valid email address and CAPTCHA.";
+        $message_key = 'reset_email_captcha_required';
     } else {
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            $message = "Please enter a valid email address.";
+            $message_key = 'email_invalid';
         } else {
-            $message = "If an account exists for this address, a reset link has been sent.";
+            $message_key = 'reset_requested_sent';
             $db = database_connect();
 
             if (!$db) {
-                $message = "The password reset service is temporarily unavailable.";
+                $message_key = 'reset_service_unavailable';
             } else {
-                $ip = client_ip();
-                $ip_result = rate_limit_hit($db, 'reset_ip', $ip, 5, 3600);
-                $account_result = rate_limit_hit(
-                    $db,
-                    'reset_account',
-                    strtolower($email),
-                    5,
-                    3600
-                );
+                // The address budget is recorded before the CAPTCHA, so a wrong
+                // answer consumes it (SEC-19). The account budget is recorded
+                // after a solved CAPTCHA: otherwise anybody could block the
+                // recovery of somebody else's account for free (SEC-39).
+                $limit = rate_limit_hit($db, 'reset_ip', rate_limit_client(), 5, 3600);
+                $captcha_ok = $limit === RateLimitResult::Allowed && captcha_validate($captcha_answer);
+                if ($captcha_ok) {
+                    $limit = rate_limit_hit($db, 'reset_account', strtolower($email), 5, 3600);
+                }
 
-                if (
-                    $ip_result === RateLimitResult::Unavailable
-                    || $account_result === RateLimitResult::Unavailable
-                ) {
-                    $message = $service_unavailable_message;
+                if ($limit === RateLimitResult::Unavailable) {
+                    $message_key = 'error_service_unavailable';
                     $response_status = 503;
-                } elseif (
-                    $ip_result === RateLimitResult::Limited
-                    || $account_result === RateLimitResult::Limited
-                ) {
-                    $message = "If an account exists for this address, a reset link has been sent.";
-                } elseif (!captcha_validate($captcha_answer)) {
-                    // Both rate limits are recorded before the CAPTCHA, so a
-                    // wrong answer consumes the request budget (SEC-19).
-                    $message = "Incorrect CAPTCHA. Please try again.";
+                } elseif ($limit === RateLimitResult::Limited) {
+                    $message_key = 'reset_requested_sent';
+                } elseif (!$captcha_ok) {
+                    $message_key = 'captcha_incorrect';
                 } else {
                     audit_log_record($db, null, 'auth.reset_requested', audit_log_email_target($email));
                     $stmt = null;
@@ -80,7 +72,7 @@ if (!$reset_available) {
                         $user = $result ? $result->fetch_assoc() : null;
                         if (!$result) {
                             error_log("OPNG request_reset.php: could not read account lookup result");
-                            $message = "The password reset service is temporarily unavailable.";
+                            $message_key = 'reset_service_unavailable';
                         } elseif ($user !== null) {
                             $token = bin2hex(random_bytes(32));
                             $token_hash = hash('sha256', $token);
@@ -93,7 +85,7 @@ if (!$reset_available) {
                             $update->bind_param("si", $token_hash, $user_id);
                             if (!$update->execute()) {
                                 error_log("OPNG request_reset.php: " . $update->error);
-                                $message = "The password reset service is temporarily unavailable.";
+                                $message_key = 'reset_service_unavailable';
                             } elseif ($update->affected_rows === 1) {
                                 if ($simulation_enabled) {
                                     // Local development keeps the link on the
@@ -106,24 +98,15 @@ if (!$reset_available) {
                                         // requires OPNG_PUBLIC_URL; keep the
                                         // fail-closed guard if it changes.
                                         error_log('OPNG request_reset.php: OPNG_PUBLIC_URL is missing or invalid');
-                                        $message = "The password reset service is temporarily unavailable.";
+                                        $message_key = 'reset_service_unavailable';
                                     } else {
-                                        $mail = opng_mail_password_reset_message(
-                                            $link,
-                                            opng_current_locale()
-                                        );
-                                        $delivered = opng_mail_send(
-                                            (string) ($user['email'] ?? $email),
-                                            $mail['subject'],
-                                            $mail['text'],
-                                            $mail['html']
-                                        );
-                                        audit_log_record(
-                                            $db,
-                                            null,
-                                            $delivered ? 'auth.reset_delivered' : 'auth.reset_delivery_failed',
-                                            audit_log_email_target((string) ($user['email'] ?? $email))
-                                        );
+                                        $pending_mail = [
+                                            'to' => (string) ($user['email'] ?? $email),
+                                            'message' => opng_mail_password_reset_message(
+                                                $link,
+                                                opng_current_locale()
+                                            ),
+                                        ];
                                     }
                                 }
                             }
@@ -148,7 +131,7 @@ if (!$reset_available) {
                         if ($stmt instanceof mysqli_stmt) {
                             $stmt->close();
                         }
-                        $message = "The password reset service is temporarily unavailable.";
+                        $message_key = 'reset_service_unavailable';
                     }
                 }
 
@@ -160,12 +143,33 @@ if (!$reset_available) {
 
 if ($_SERVER["REQUEST_METHOD"] === "POST") {
     $_SESSION['reset_request_flash'] = [
-        'message' => $message,
+        'message_key' => $message_key,
         'reset_link' => $reset_link,
         'status' => $response_status,
         'email' => $posted_email,
     ];
     header("Location: request_reset.php", true, 303);
+    if ($pending_mail !== null) {
+        // Answer first. Waiting for the mail server only when the account
+        // exists would reveal it to anybody with a clock (SEC-38).
+        opng_finish_response();
+        $delivered = opng_mail_send(
+            $pending_mail['to'],
+            $pending_mail['message']['subject'],
+            $pending_mail['message']['text'],
+            $pending_mail['message']['html']
+        );
+        $db = database_connect();
+        if ($db) {
+            audit_log_record(
+                $db,
+                null,
+                $delivered ? 'auth.reset_delivered' : 'auth.reset_delivery_failed',
+                audit_log_email_target($pending_mail['to'])
+            );
+            $db->close();
+        }
+    }
     exit;
 }
 
@@ -173,8 +177,8 @@ if (isset($_SESSION['reset_request_flash'])) {
     $request_flash = $_SESSION['reset_request_flash'];
     unset($_SESSION['reset_request_flash']);
     if ($reset_available && is_array($request_flash)) {
-        if (isset($request_flash['message']) && is_string($request_flash['message'])) {
-            $message = $request_flash['message'];
+        if (isset($request_flash['message_key']) && is_string($request_flash['message_key'])) {
+            $message_key = $request_flash['message_key'];
         }
         if (isset($request_flash['reset_link']) && is_string($request_flash['reset_link'])) {
             $reset_link = $request_flash['reset_link'];
@@ -192,27 +196,7 @@ if ($response_status !== 200) {
     http_response_code($response_status);
 }
 
-$message_key = match ($message) {
-    "Password resets are unavailable for this installation. Please contact the administrator." => 'reset_unavailable',
-    "The request could not be validated. Please reload the page and try again." => 'request_invalid',
-    "Please enter a valid email address and CAPTCHA." => 'reset_email_captcha_required',
-    "Please enter a valid email address." => 'email_invalid',
-    "Incorrect CAPTCHA. Please try again." => 'captcha_incorrect',
-    "If an account exists for this address, a reset link has been sent." => 'reset_requested_sent',
-    "If an account exists for this address, a reset link has been generated." => 'reset_requested',
-    "The password reset service is temporarily unavailable." => 'reset_service_unavailable',
-    $service_unavailable_message => 'error_service_unavailable',
-    default => '',
-};
-$message_is_error = in_array($message_key, [
-    'reset_unavailable',
-    'request_invalid',
-    'reset_email_captcha_required',
-    'email_invalid',
-    'captcha_incorrect',
-    'reset_service_unavailable',
-    'error_service_unavailable',
-], true);
+$message_is_error = $message_key !== 'reset_requested_sent';
 $email_invalid = in_array($message_key, ['reset_email_captcha_required', 'email_invalid'], true);
 $captcha_invalid = in_array($message_key, ['reset_email_captcha_required', 'captcha_incorrect'], true);
 ?>
@@ -230,9 +214,9 @@ require(__DIR__ . '/../includes/layout_header.php');
         <p data-i18n="development_reset_notice">Development-only email simulation. The reset link is shown only on localhost and only while OPNG_DEV_RESET=1.</p>
     <?php endif; ?>
 
-    <?php if ($message !== ""): ?>
-        <p role="<?php echo $message_is_error ? 'alert' : 'status'; ?>" id="form-error"<?php echo $message_key !== '' ? ' data-i18n="' . htmlspecialchars($message_key, ENT_QUOTES, 'UTF-8') . '"' : ''; ?>>
-            <?php echo htmlspecialchars($message, ENT_QUOTES, 'UTF-8'); ?>
+    <?php if ($message_key !== ''): ?>
+        <p role="<?php echo $message_is_error ? 'alert' : 'status'; ?>" id="form-error" data-i18n="<?php echo htmlspecialchars($message_key, ENT_QUOTES, 'UTF-8'); ?>">
+            <?php echo htmlspecialchars(opng_t($message_key), ENT_QUOTES, 'UTF-8'); ?>
         </p>
     <?php endif; ?>
 

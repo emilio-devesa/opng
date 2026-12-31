@@ -29,21 +29,35 @@
 
     // The server sets <html lang> from the opng_lang cookie (then
     // Accept-Language). Prefer that value so the first paint and the
-    // JavaScript state cannot disagree; fall back to localStorage for
-    // visitors upgrading from versions that only stored the language there.
+    // JavaScript state cannot disagree.
     let savedLang = readLanguageCookie();
     if (!validLanguages.includes(savedLang)) {
-        savedLang = document.documentElement.lang || "";
-    }
-    if (!validLanguages.includes(savedLang)) {
-        savedLang = localStorage.getItem("lang") || "en";
+        savedLang = document.documentElement.lang;
     }
     if (!validLanguages.includes(savedLang)) savedLang = "en";
     writeLanguageCookie(savedLang);
-    localStorage.setItem("lang", savedLang);
     document.documentElement.lang = savedLang;
 
+    // Dates arrive in UTC. Show them in the visitor's time zone with the
+    // formats of opng_datetime_html(); without JavaScript they stay in UTC.
+    function localizeTimes(lang) {
+        document.querySelectorAll("time[datetime$='Z']").forEach(el => {
+            const date = new Date(el.dateTime);
+            const [year, month, day, hour, minute] = [
+                date.getFullYear(), date.getMonth() + 1, date.getDate(), date.getHours(), date.getMinutes()
+            ].map(part => String(part).padStart(2, "0"));
+            const calendar = {
+                de: `${day}.${month}.${year}`,
+                en: date.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" }),
+                zh: `${year}-${month}-${day}`
+            }[lang] || `${day}/${month}/${year}`;
+            el.textContent = `${calendar} ${hour}:${minute}`;
+        });
+    }
+
     document.addEventListener("DOMContentLoaded", function () {
+        localizeTimes(savedLang);
+
         const languageSelector = document.getElementById("language-selector");
         if (!languageSelector) return; // Avoid errors when the selector is absent
 
@@ -107,9 +121,8 @@
             const selectedLang = this.value;
             if (!validLanguages.includes(selectedLang)) return;
 
-            // Save to localStorage and to the cookie the server uses to
-            // render the language before the first paint (UX-04).
-            localStorage.setItem("lang", selectedLang);
+            // Save it to the cookie that the server uses to render the
+            // language before the first paint (UX-04).
             writeLanguageCookie(selectedLang);
             savedLang = selectedLang;
 
@@ -118,6 +131,7 @@
 
             // Load and apply the new translations
             loadTranslations(selectedLang);
+            localizeTimes(selectedLang);
         });
     });
 })();

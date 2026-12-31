@@ -16,10 +16,13 @@ function expect_enumeration(bool $condition, string $message, array &$failures):
 $login = file_get_contents($root . '/src/auth/login.php');
 expect_enumeration(
     is_string($login)
-        && str_contains($login, "password_hash('opng-timing-equalizer', PASSWORD_DEFAULT)")
-        && str_contains($login, '$user[\'password_hash\'] ?? ')
-        && str_contains($login, 'password_verify($password, $password_hash)'),
-    'login spends comparable bcrypt work when the account does not exist',
+        && preg_match(
+            '/if \(\$user === null\) \{\s+password_hash\(\$password, PASSWORD_DEFAULT\);\s+'
+                . '\} elseif \(password_verify\(\$password, \$user\[\'password_hash\'\]\)\) \{/',
+            $login
+        ) === 1
+        && substr_count($login, 'password_verify(') === 1,
+    'login does one password hash for unknown accounts and one check for known ones',
     $failures
 );
 
@@ -37,9 +40,11 @@ expect_enumeration(
 );
 
 $request_reset = file_get_contents($root . '/src/auth/request_reset.php');
+$english = json_decode((string) file_get_contents($root . '/src/assets/lang/en.json'), true);
 expect_enumeration(
     is_string($request_reset)
-        && str_contains($request_reset, 'If an account exists for this address, a reset link has been generated.')
+        && substr_count($request_reset, "'reset_requested_sent'") === 3
+        && str_starts_with($english['reset_requested_sent'] ?? '', 'If an account exists for this address')
         && str_contains($request_reset, 'UPDATE users SET reset_token = reset_token WHERE id = 0'),
     'reset requests use a generic message and run the same update shape for unknown accounts',
     $failures
@@ -48,7 +53,7 @@ expect_enumeration(
 $reset_password = file_get_contents($root . '/src/auth/reset_password.php');
 expect_enumeration(
     is_string($reset_password)
-        && str_contains($reset_password, 'Invalid or expired reset link.')
+        && substr_count($reset_password, "'invalid_reset_link'") === 5
         && !str_contains($reset_password, 'No account'),
     'reset confirmation never states whether the account exists',
     $failures
@@ -67,11 +72,10 @@ foreach ($catalogs as $language) {
     );
 }
 
-$default_info = password_get_info(password_hash('timing-probe', PASSWORD_DEFAULT));
-$dummy_info = password_get_info(password_hash('opng-timing-equalizer', PASSWORD_DEFAULT));
+$mail = is_string($request_reset) ? strpos($request_reset, 'opng_mail_send(') : false;
 expect_enumeration(
-    ($default_info['algoName'] ?? null) === ($dummy_info['algoName'] ?? null),
-    'the timing equalizer uses the current default algorithm',
+    $mail !== false && strrpos(substr($request_reset, 0, $mail), 'opng_finish_response();') !== false,
+    'the reset message is sent after the response, so waiting for the mail server reveals nothing',
     $failures
 );
 

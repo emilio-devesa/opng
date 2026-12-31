@@ -1,0 +1,4 @@
+# Entries that are not public and account pages send "X-Robots-Tag: noindex".
+# Crawlers must be able to request them to see it, so nothing is blocked here.
+User-agent: *
+Disallow:

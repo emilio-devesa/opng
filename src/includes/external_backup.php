@@ -15,6 +15,7 @@ declare(strict_types=1);
 // Local backups have a SHA-256 sidecar. Only an explicitly configured
 // disposable verifier server may import SQL; runtime needs no extra grants.
 
+require_once __DIR__ . '/db_session.php';
 require_once __DIR__ . '/sql_backup.php';
 require_once __DIR__ . '/schema.php';
 require_once __DIR__ . '/logging.php';
@@ -77,9 +78,6 @@ function external_backup_enabled(): bool
     return external_backup_config()['target'] !== 'none';
 }
 
-/**
- * @return list<string>
- */
 /**
  * @param array<string, mixed>|null $config
  * @return list<string>
@@ -412,62 +410,6 @@ function external_backup_decrypt_v1_payload(string $payload, string $key): strin
     return $plain;
 }
 
-function external_backup_encrypt(string $plain): string
-{
-    $input = fopen('php://temp', 'w+b');
-    $output = fopen('php://temp/maxmemory:4194304', 'w+b');
-    if ($input === false || $output === false) {
-        throw new RuntimeException('Backup temporary stream is unavailable.');
-    }
-    try {
-        external_backup_write_all($input, $plain);
-        external_backup_encrypt_stream($input, $output);
-        if (fseek($output, 0) !== 0) {
-            throw new RuntimeException('Backup stream is not seekable.');
-        }
-        $payload = stream_get_contents($output);
-        if (!is_string($payload)) {
-            throw new RuntimeException('Backup stream could not be read.');
-        }
-
-        return $payload;
-    } finally {
-        fclose($input);
-        fclose($output);
-    }
-}
-
-function external_backup_decrypt(string $payload): string
-{
-    if (
-        !str_starts_with($payload, OPNG_EXTERNAL_BACKUP_MAGIC)
-        && !str_starts_with($payload, OPNG_EXTERNAL_BACKUP_MAGIC_V1)
-    ) {
-        return $payload;
-    }
-    $input = fopen('php://temp', 'w+b');
-    $output = fopen('php://temp/maxmemory:4194304', 'w+b');
-    if ($input === false || $output === false) {
-        throw new RuntimeException('Backup temporary stream is unavailable.');
-    }
-    try {
-        external_backup_write_all($input, $payload);
-        external_backup_decrypt_stream($input, $output);
-        if (fseek($output, 0) !== 0) {
-            throw new RuntimeException('Backup stream is not seekable.');
-        }
-        $plain = stream_get_contents($output);
-        if (!is_string($plain)) {
-            throw new RuntimeException('Backup stream could not be read.');
-        }
-
-        return $plain;
-    } finally {
-        fclose($input);
-        fclose($output);
-    }
-}
-
 /**
  * Run one external backup and return its metadata.
  *
@@ -498,9 +440,11 @@ function external_backup_run(mysqli $db): array
         $dumpBytes = $hashed['bytes'];
         $name = 'opng-' . gmdate('Ymd-His') . '-' . bin2hex(random_bytes(4));
 
+        $encrypted = $config['key'] !== '';
+        $name .= $encrypted ? '.enc' : '.sql';
+        $checksumLine = $checksum . '  ' . $name . "\n";
+
         if ($config['target'] === 'local') {
-            $encrypted = $config['key'] !== '';
-            $name .= $encrypted ? '.enc' : '.sql';
             $path = rtrim($config['directory'], '/') . '/' . $name;
             $temporary = tempnam($config['directory'], '.opng-backup-');
             if ($temporary === false) {
@@ -529,7 +473,6 @@ function external_backup_run(mysqli $db): array
                 @unlink($temporary);
                 throw new RuntimeException('Backup file could not be finalized.');
             }
-            $checksumLine = $checksum . '  ' . $name . "\n";
             if (@file_put_contents($path . '.sha256', $checksumLine, LOCK_EX) === false) {
                 throw new RuntimeException('Backup checksum could not be written.');
             }
@@ -551,10 +494,21 @@ function external_backup_run(mysqli $db): array
             ];
         }
 
-        $name .= '.sql';
+        // The provider receives the same two files as a local directory, so it
+        // never holds a readable copy when there is a key (SEC-41).
         $objectKey = trim($config['s3_prefix'], '/');
         $objectKey = $objectKey === '' ? $name : $objectKey . '/' . $name;
-        $url = external_backup_s3_put_stream($stream, $dumpBytes, $objectKey, $config, $checksum);
+        $payload = $stream;
+        if ($encrypted) {
+            $payload = tmpfile();
+            if ($payload === false) {
+                throw new RuntimeException('Backup temporary stream is unavailable.');
+            }
+            external_backup_encrypt_stream($stream, $payload);
+            $hashed = external_backup_stream_checksum($payload);
+        }
+        $url = external_backup_s3_put_stream($payload, $hashed['bytes'], $objectKey, $config, $hashed['checksum']);
+        external_backup_s3_put($checksumLine, $objectKey . '.sha256', $config);
         opng_log('info', 'external_backup_completed', [
             'target' => 's3',
             'name' => $name,
@@ -577,8 +531,7 @@ function external_backup_run(mysqli $db): array
 
 /**
  * Remove local backups older than the retention window.
- */
-/**
+ *
  * @param array<string, mixed> $config
  */
 function external_backup_prune_local(array $config): int
@@ -613,8 +566,7 @@ function external_backup_prune_local(array $config): int
 
 /**
  * Upload one object with AWS Signature Version 4.
- */
-/**
+ *
  * @param array<string, mixed> $config
  */
 function external_backup_s3_put(string $body, string $objectKey, array $config): string
@@ -847,7 +799,7 @@ function external_backup_verify_file(string $path): array
         }
         $db = new mysqli($host, $user, $password, null, $port);
         try {
-            $db->set_charset('utf8mb4');
+            db_configure_session($db);
             $result = external_backup_verify_stream($db, $plain, $inventory);
         } finally {
             $db->close();
@@ -883,22 +835,6 @@ function external_backup_decode_inventory(array $tables): array
 }
 
 /**
- * @return array<string|int, int>
- */
-function external_backup_snapshot_inventory(string $sql): array
-{
-    if (!preg_match('/^-- OPNG-SNAPSHOT-v1 (\{[^\r\n]*\})\r?\n?\z/m', $sql, $match)) {
-        throw new RuntimeException('Snapshot inventory missing; completeness cannot be verified.');
-    }
-    $tables = json_decode($match[1], true);
-    if (!is_array($tables)) {
-        throw new RuntimeException('Invalid snapshot inventory.');
-    }
-
-    return external_backup_decode_inventory($tables);
-}
-
-/**
  * Read the inventory from the tail of a plaintext dump stream.
  *
  * @param resource $stream
@@ -925,27 +861,6 @@ function external_backup_snapshot_inventory_from_stream($stream): array
     }
 
     return external_backup_decode_inventory($tables);
-}
-
-/**
- * Import on a dedicated verifier connection and compare snapshot counts.
- *
- * @param array<string|int, int> $inventory
- * @return array{tables: int, rows: int}
- */
-function external_backup_verify_sql(mysqli $db, string $sql, array $inventory): array
-{
-    $stream = fopen('php://temp/maxmemory:4194304', 'w+b');
-    if ($stream === false) {
-        throw new RuntimeException('Backup temporary stream is unavailable.');
-    }
-    try {
-        external_backup_write_all($stream, $sql);
-
-        return external_backup_verify_stream($db, $stream, $inventory);
-    } finally {
-        fclose($stream);
-    }
 }
 
 /**

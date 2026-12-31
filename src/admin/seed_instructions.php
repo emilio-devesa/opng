@@ -25,10 +25,10 @@ require(__DIR__ . '/../includes/layout_header.php');
     <h1 data-i18n="admin_seed_title">Load sample data</h1>
     <section class="box admin-database-warning" aria-labelledby="sample-data-warning">
         <h2 id="sample-data-warning" data-i18n="admin_seed_warning">Sample data is loaded manually from the command line.</h2>
-        <p data-i18n="admin_seed_cli_only">For security, the website does not execute the seeder. Run the command below from the repository root in a terminal.</p>
+        <p data-i18n="admin_seed_cli_only">The website never runs this tool, and only the source repository includes it. Run this command in a terminal from the repository root.</p>
         <pre><code>php tools/seed.php</code></pre>
-        <p data-i18n="admin_seed_cleanup_warning">The script first removes its previous fixtures: entries whose IDs start with seed and accounts using the @example.test email domain. Review those records before running it.</p>
-        <p data-i18n="admin_seed_password_warning">All generated accounts use the known development password Password123!. Never use sample accounts or this password in production; remove the sample accounts after testing.</p>
+        <p data-i18n="admin_seed_cleanup_warning">It asks for confirmation and stops if there is any account that it did not create. Running it again replaces only its own accounts and entries.</p>
+        <p data-i18n="admin_seed_password_warning">All the sample accounts share a random password that the command prints at the end. Two of them are administrators, so never use them in production.</p>
         <a href="admin.php" data-i18n="cancel">Cancel</a>
     </section>
 <?php require(__DIR__ . '/../includes/layout_footer.php'); ?>

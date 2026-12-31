@@ -4,11 +4,17 @@
  *
  * Usage (from the repository root or the artifact):
  *   php tools/restore.php --file=backup.sql [--checksum=backup.sql.sha256] [--force]
+ *   php tools/restore.php --file=backup.enc [--checksum=backup.enc.sha256] [--force]
  *
- * - CLI only, and uses the credentials from src/config.php.
+ * - CLI only. The target database comes from src/config.php. A restore drops
+ *   and creates tables, so set OPNG_INSTALL_DB_USER and OPNG_INSTALL_DB_PASS
+ *   (and optionally _HOST and _PORT) to the migration account.
+ * - Decrypts OPNGBK1 and OPNGBK2 backups with OPNG_BACKUP_KEY. The whole file
+ *   is authenticated before the database is touched.
  * - Rejects dumps containing CREATE DATABASE or USE unless
  *   --allow-database-statements is passed; OPNG backups are portable.
- * - Verifies a .sha256 file when one is supplied.
+ * - Verifies a .sha256 file when one is supplied. For an encrypted backup the
+ *   digest covers the decrypted SQL, as written by tools/backup_external.php.
  * - Asks for interactive confirmation (type RESTORE) unless --force is used.
  * - Uses the system mysql/mariadb client and a temporary option file
  *   with 0600 permissions; the password is never passed in argv.
@@ -21,6 +27,8 @@ if (PHP_SAPI !== 'cli') {
 }
 
 require __DIR__ . '/../src/config.php';
+require __DIR__ . '/../src/includes/external_backup.php';
+require __DIR__ . '/../src/includes/maintenance_db.php';
 
 /**
  * @param list<string> $argv
@@ -59,28 +67,48 @@ function restore_usage(): never
     fwrite(
         STDERR,
         "Usage:\n"
-        . "  php tools/restore.php --file=backup.sql [--checksum=backup.sql.sha256] [--force]\n"
+        . "  php tools/restore.php --file=backup.sql|backup.enc [--checksum=FILE.sha256] [--force]\n"
         . "Options: --allow-database-statements, --help\n"
+        . "Environment: OPNG_INSTALL_DB_USER and OPNG_INSTALL_DB_PASS (migration account),\n"
+        . "             OPNG_BACKUP_KEY (encrypted backups), OPNG_MYSQL_CLIENT (client path)\n"
     );
     exit(2);
 }
 
 /**
- * @return array{host: string, port: int|null, socket: string|null}
+ * Quote a value for a MySQL/MariaDB option file. Unquoted values end at "#"
+ * and lose surrounding spaces, and a backslash starts an escape sequence.
  */
-function restore_server_parts(string $server): array
+function restore_option_value(string $value): string
 {
-    if ($server === '') {
-        return ['host' => 'localhost', 'port' => null, 'socket' => null];
-    }
-    if (str_starts_with($server, '/')) {
-        return ['host' => 'localhost', 'port' => null, 'socket' => $server];
-    }
-    if (preg_match('/\A(.+):(\d+)\z/', $server, $matches) === 1) {
-        return ['host' => $matches[1], 'port' => (int) $matches[2], 'socket' => null];
-    }
+    return '"' . strtr($value, [
+        '\\' => '\\\\',
+        '"' => '\\"',
+        "\n" => '\\n',
+        "\r" => '\\r',
+        "\t" => '\\t',
+    ]) . '"';
+}
 
-    return ['host' => $server, 'port' => null, 'socket' => null];
+/**
+ * Decrypt a backup into a private temporary file and return its stream.
+ *
+ * @param resource $input
+ * @return resource
+ */
+function restore_decrypt($input)
+{
+    $plain = tmpfile();
+    if ($plain === false) {
+        throw new RuntimeException('Could not create a temporary file for the decrypted dump.');
+    }
+    // Keep no name on disk: an interrupted restore must not leave a plaintext
+    // dump behind. Where an open file cannot be unlinked, tmpfile() removes it
+    // when the stream is closed.
+    @unlink((string) (stream_get_meta_data($plain)['uri'] ?? ''));
+    external_backup_decrypt_stream($input, $plain);
+
+    return $plain;
 }
 
 function restore_mysql_client(): ?string
@@ -96,7 +124,6 @@ function restore_mysql_client(): ?string
         '/opt/homebrew/bin/',
         '/opt/homebrew/opt/mysql-client/bin/',
         '/Applications/MAMP/Library/bin/mysql80/bin/',
-        '/Applications/MAMP/Library/bin/mysql57/bin/',
         '/Applications/MAMP/Library/bin/',
     ];
     foreach (['mysql', 'mariadb'] as $candidate) {
@@ -147,8 +174,22 @@ if ($file_size === false || $file_size === 0) {
     exit(1);
 }
 
+$exit_code = 1;
 $temporary_options = null;
+$dump = null;
 try {
+    $dump = fopen($file, 'rb');
+    if ($dump === false) {
+        throw new RuntimeException('The backup file could not be opened.');
+    }
+    $marker = fread($dump, strlen(OPNG_EXTERNAL_BACKUP_MAGIC));
+    if ($marker === OPNG_EXTERNAL_BACKUP_MAGIC || $marker === OPNG_EXTERNAL_BACKUP_MAGIC_V1) {
+        $encrypted_input = $dump;
+        $dump = restore_decrypt($encrypted_input);
+        fclose($encrypted_input);
+        echo "Backup decrypted and authenticated.\n";
+    }
+
     if ($checksum_file !== '') {
         if (!is_file($checksum_file) || !is_readable($checksum_file)) {
             throw new RuntimeException('The checksum file is not readable.');
@@ -158,44 +199,43 @@ try {
             throw new RuntimeException('The checksum file does not contain a SHA-256 digest.');
         }
         $expected = strtolower($matches[1]);
-        $actual = hash_file('sha256', $file);
-        if (!is_string($actual) || !hash_equals($expected, strtolower($actual))) {
+        if (!hash_equals($expected, external_backup_stream_checksum($dump)['checksum'])) {
             throw new RuntimeException('The backup checksum does not match; refusing to restore.');
         }
         echo "Checksum verified.\n";
     }
 
     if (!$allow_database_statements) {
-        $scan = fopen($file, 'rb');
-        if ($scan === false) {
-            throw new RuntimeException('The backup file could not be opened for inspection.');
-        }
+        rewind($dump);
         $line_number = 0;
-        $unsafe = false;
-        while (($line = fgets($scan)) !== false) {
+        while (($line = fgets($dump)) !== false) {
             $line_number++;
             if (preg_match('/^\s*(?:CREATE\s+DATABASE|USE)\b/i', $line) === 1) {
-                $unsafe = true;
-                break;
+                throw new RuntimeException(
+                    'The dump contains CREATE DATABASE/USE at line ' . $line_number
+                    . '; use --allow-database-statements only after reviewing it.'
+                );
             }
-        }
-        fclose($scan);
-        if ($unsafe) {
-            throw new RuntimeException(
-                'The dump contains CREATE DATABASE/USE at line ' . $line_number
-                . '; use --allow-database-statements only after reviewing it.'
-            );
         }
     }
 
-    $server = restore_server_parts((string) $mysql_server);
     $target = (string) $mysql_dbname;
     if ($target === '') {
         throw new RuntimeException('The configured database name is empty.');
     }
+    $settings = maintenance_db_settings(
+        (string) $mysql_server,
+        (string) $mysql_username,
+        (string) $mysql_password
+    );
+
+    $client = restore_mysql_client();
+    if ($client === null) {
+        throw new RuntimeException('No mysql/mariadb client was found in PATH.');
+    }
 
     if (!$force) {
-        fwrite(STDOUT, "This will overwrite tables in '{$target}' on {$server['host']}.\n");
+        fwrite(STDOUT, "This will overwrite tables in '{$target}' on {$settings['host']}.\n");
         fwrite(STDOUT, 'Type RESTORE to continue: ');
         $confirmation = fgets(STDIN);
         if ($confirmation === false || trim($confirmation) !== 'RESTORE') {
@@ -203,10 +243,9 @@ try {
         }
     }
 
-    $client = restore_mysql_client();
-    if ($client === null) {
-        throw new RuntimeException('No mysql/mariadb client was found in PATH.');
-    }
+    $db = maintenance_db_connect($settings, $target);
+    maintenance_db_assert_can_rebuild($db, $target, $settings['dedicated']);
+    $db->close();
 
     $temporary_options = tempnam(sys_get_temp_dir(), 'opng-restore-');
     if ($temporary_options === false) {
@@ -214,30 +253,39 @@ try {
         throw new RuntimeException('Could not create a temporary client options file.');
     }
     chmod($temporary_options, 0600);
-    $options_contents = "[client]\n"
-        . 'host=' . $server['host'] . "\n"
-        . ($server['port'] !== null ? 'port=' . $server['port'] . "\n" : '')
-        . ($server['socket'] !== null ? 'socket=' . $server['socket'] . "\n" : '')
-        . 'user=' . (string) $mysql_username . "\n"
-        . 'password=' . (string) $mysql_password . "\n";
+    $options_contents = "[client]\npassword=" . restore_option_value($settings['password']) . "\n";
     if (file_put_contents($temporary_options, $options_contents) !== strlen($options_contents)) {
         throw new RuntimeException('Could not write the temporary client options file.');
     }
 
-    $input = fopen($file, 'rb');
-    if ($input === false) {
-        throw new RuntimeException('The backup file could not be opened for restore.');
+    // Everything except the password is passed in argv: a personal ~/.my.cnf
+    // is read after the options file and must not redirect the restore to a
+    // different server or account.
+    $command = [
+        $client,
+        '--defaults-extra-file=' . $temporary_options,
+        '--host=' . $settings['host'],
+        '--user=' . $settings['user'],
+        '--database=' . $target,
+    ];
+    if ($settings['port'] !== null) {
+        $command[] = '--port=' . $settings['port'];
+    }
+    if ($settings['socket'] !== null) {
+        $command[] = '--socket=' . $settings['socket'];
     }
 
-    $command = [$client, '--defaults-extra-file=' . $temporary_options, '--database=' . $target];
+    // The client inherits the descriptor, so its offset must be at the start.
+    if (!rewind($dump)) {
+        throw new RuntimeException('The backup file could not be read from the start.');
+    }
     $descriptors = [
-        0 => $input,
+        0 => $dump,
         1 => ['pipe', 'w'],
         2 => ['pipe', 'w'],
     ];
     $process = proc_open($command, $descriptors, $pipes);
     if (!is_resource($process)) {
-        fclose($input);
         throw new RuntimeException('The mysql client could not be started.');
     }
 
@@ -245,25 +293,32 @@ try {
     $stderr = stream_get_contents($pipes[2]);
     fclose($pipes[1]);
     fclose($pipes[2]);
-    fclose($input);
-    $exit_code = proc_close($process);
+    $client_exit_code = proc_close($process);
 
     if (is_string($stdout) && trim($stdout) !== '') {
         fwrite(STDOUT, $stdout);
     }
-    if ($exit_code !== 0) {
+    if ($client_exit_code !== 0) {
         $detail = is_string($stderr) && trim($stderr) !== '' ? trim($stderr) : 'unknown client error';
-        throw new RuntimeException('Restore failed (exit ' . $exit_code . '): ' . $detail);
+        if (str_contains($detail, 'ERROR 2026')) {
+            $detail .= "\nThe client rejected the server certificate; see 'TLS errors' in docs/BACKUP-RESTORE.md.";
+        }
+        throw new RuntimeException('Restore failed (exit ' . $client_exit_code . '): ' . $detail);
     }
 
     echo "Restored '{$target}' from {$file}.\n";
     echo "Next: run `php tools/migrate.php` and `php tools/doctor.php`, then perform a smoke test.\n";
-    exit(0);
+    $exit_code = 0;
 } catch (Throwable $exception) {
     fwrite(STDERR, 'ERROR: ' . $exception->getMessage() . "\n");
-    exit(1);
 } finally {
+    // exit() inside the try block would skip this cleanup and leave the
+    // database password on disk (SEC-43).
     if (is_string($temporary_options) && is_file($temporary_options)) {
-        @unlink($temporary_options);
+        unlink($temporary_options);
+    }
+    if (is_resource($dump)) {
+        fclose($dump);
     }
 }
+exit($exit_code);

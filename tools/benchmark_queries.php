@@ -27,6 +27,7 @@ if (PHP_SAPI !== 'cli') {
     exit("This script can only be run from the command line.\n");
 }
 
+require_once __DIR__ . '/../src/includes/db_session.php';
 require __DIR__ . '/../src/includes/schema.php';
 require __DIR__ . '/../src/includes/user_quota.php';
 require __DIR__ . '/../src/includes/pagination_cursor.php';
@@ -238,7 +239,7 @@ mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 
 try {
     $admin = new mysqli($host, $user, $password, null, $port);
-    $admin->set_charset('utf8mb4');
+    db_configure_session($admin);
 } catch (mysqli_sql_exception $exception) {
     echo 'SKIP: could not connect to the disposable test server: ' . $exception->getMessage() . "\n";
     exit(0);
@@ -248,7 +249,7 @@ $db = null;
 try {
     $admin->query("CREATE DATABASE `{$name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
     $db = new mysqli($host, $user, $password, $name, $port);
-    $db->set_charset('utf8mb4');
+    db_configure_session($db);
 
     $schema_sql = file_get_contents(__DIR__ . '/../database/schema.sql');
     if (!is_string($schema_sql)) {

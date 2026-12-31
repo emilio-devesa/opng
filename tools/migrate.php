@@ -6,7 +6,9 @@
  *   php tools/migrate.php
  *
  * - CLI only.
- * - Uses the credentials from src/config.php.
+ * - Migrations change the schema: set OPNG_INSTALL_DB_USER and
+ *   OPNG_INSTALL_DB_PASS (and optionally _HOST and _PORT) to the migration
+ *   account. Without them the credentials from src/config.php are used.
  * - Applies database/migrations/NNNN_*.sql in order and records each version in
  *   schema_migrations.
  */
@@ -16,14 +18,25 @@ if (PHP_SAPI !== 'cli') {
     exit("This script can only be run from the command line.\n");
 }
 
+require __DIR__ . '/../src/includes/cli.php';
+
+foreach (cli_arguments() as $argument) {
+    cli_reject($argument, 'php tools/migrate.php');
+}
+
 require __DIR__ . '/../src/config.php';
+require __DIR__ . '/../src/includes/maintenance_db.php';
 require __DIR__ . '/../src/includes/schema.php';
 
-mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
-
+$dedicated = false;
 try {
-    $db = new mysqli($mysql_server, $mysql_username, $mysql_password, $mysql_dbname);
-    $db->set_charset('utf8mb4');
+    $settings = maintenance_db_settings(
+        (string) $mysql_server,
+        (string) $mysql_username,
+        (string) $mysql_password
+    );
+    $dedicated = $settings['dedicated'];
+    $db = maintenance_db_connect($settings, (string) $mysql_dbname);
 
     $applied = schema_apply_migrations($db, __DIR__ . '/../database/migrations');
     if ($applied === []) {
@@ -40,5 +53,8 @@ try {
     exit(0);
 } catch (mysqli_sql_exception | RuntimeException $exception) {
     fwrite(STDERR, 'ERROR: ' . $exception->getMessage() . "\n");
+    if ($exception instanceof mysqli_sql_exception && maintenance_db_is_privilege_error($exception)) {
+        fwrite(STDERR, maintenance_db_privilege_message((string) $mysql_dbname, $dedicated) . "\n");
+    }
     exit(1);
 }

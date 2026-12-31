@@ -123,13 +123,13 @@ expect_i18n(
     $failures
 );
 
-// Locale-aware <time> rendering keeps the stored value as the machine value.
+// Stored dates are UTC and say so until language.js shows them in local time.
 $spanish_date = opng_datetime_html('2026-11-06 12:34:56', 'es');
-expect_i18n(str_contains($spanish_date, 'datetime="2026-11-06T12:34:56"'), 'dates expose a machine-readable datetime', $failures);
-expect_i18n(str_contains($spanish_date, 'title="2026-11-06 12:34:56"'), 'dates preserve the stored value in title', $failures);
-expect_i18n(str_contains($spanish_date, '>06/11/2026 12:34</time>'), 'Spanish dates use day/month/year order', $failures);
+expect_i18n(str_contains($spanish_date, 'datetime="2026-11-06T12:34:56Z"'), 'dates expose a machine-readable datetime', $failures);
+expect_i18n(str_contains($spanish_date, 'title="2026-11-06 12:34:56 UTC"'), 'dates preserve the stored value in title', $failures);
+expect_i18n(str_contains($spanish_date, '>06/11/2026 12:34 UTC</time>'), 'Spanish dates use day/month/year order', $failures);
 $english_date = opng_datetime_html('2026-11-06 12:34:56', 'en');
-expect_i18n(str_contains($english_date, '>Nov 6, 2026 12:34</time>'), 'English dates use a localized month name', $failures);
+expect_i18n(str_contains($english_date, '>Nov 6, 2026 12:34 UTC</time>'), 'English dates use a localized month name', $failures);
 expect_i18n(
     opng_datetime_html('not-a-date', 'en') === 'not-a-date',
     'invalid stored dates are escaped without crashing',

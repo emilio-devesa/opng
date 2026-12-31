@@ -8,7 +8,7 @@ require_once __DIR__ . '/bootstrap.php';
 // Custom server-error document for Apache ErrorDocument and Nginx error_page
 // (ROB-13). It intentionally omits exception details: the structured log holds
 // the request id and the diagnostic, while the visitor gets a safe message.
-session_start_secured();
+session_resume_secured();
 http_response_code(500);
 header('Cache-Control: no-store, private, max-age=0');
 header('Content-Type: text/html; charset=UTF-8');

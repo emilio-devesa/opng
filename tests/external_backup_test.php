@@ -93,14 +93,35 @@ backup_assert(
 );
 putenv('OPNG_BACKUP_TARGET=local');
 
+/** Run one of the stream functions on a string. */
+function backup_through(callable $convert, string $contents): string
+{
+    $input = fopen('php://temp', 'w+b');
+    $output = fopen('php://temp', 'w+b');
+    if ($input === false || $output === false) {
+        backup_fail('the temporary streams could not be opened');
+    }
+    fwrite($input, $contents);
+    $convert($input, $output);
+
+    return (string) stream_get_contents($output, null, 0);
+}
+
 $plain = "CREATE TABLE example (id INT);\n";
-$encrypted = external_backup_encrypt($plain);
+$encrypted = backup_through('external_backup_encrypt_stream', $plain);
 backup_assert(
     str_starts_with($encrypted, OPNG_EXTERNAL_BACKUP_MAGIC),
     'encrypted backups carry a magic marker'
 );
-backup_assert(external_backup_decrypt($encrypted) === $plain, 'encrypted backups decrypt to the original');
-backup_assert(external_backup_decrypt($plain) === $plain, 'unencrypted backups pass through');
+backup_assert(
+    backup_through('external_backup_decrypt_stream', $encrypted) === $plain,
+    'encrypted backups decrypt to the original'
+);
+$long = random_bytes(3 * 1024 * 1024 + 1);
+backup_assert(
+    backup_through('external_backup_decrypt_stream', backup_through('external_backup_encrypt_stream', $long)) === $long,
+    'a backup of several chunks decrypts to the original'
+);
 
 $tampered = $encrypted;
 $headerLength = strlen(OPNG_EXTERNAL_BACKUP_MAGIC);
@@ -112,7 +133,7 @@ $cipherLast = $headerLength + 4 + 12 + 16 + $frameLength - 1;
 $tampered[$cipherLast] = chr(ord($tampered[$cipherLast]) ^ 0x01);
 $tamper_rejected = false;
 try {
-    external_backup_decrypt($tampered);
+    backup_through('external_backup_decrypt_stream', $tampered);
 } catch (RuntimeException) {
     $tamper_rejected = true;
 }
@@ -121,7 +142,7 @@ backup_assert($tamper_rejected, 'tampered encrypted backups fail authentication'
 $truncated = substr($encrypted, 0, -6);
 $truncation_rejected = false;
 try {
-    external_backup_decrypt($truncated);
+    backup_through('external_backup_decrypt_stream', $truncated);
 } catch (RuntimeException) {
     $truncation_rejected = true;
 }
@@ -139,7 +160,10 @@ if (!is_string($legacyCipher)) {
     backup_fail('the legacy fixture could be encrypted');
 }
 $legacy = OPNG_EXTERNAL_BACKUP_MAGIC_V1 . base64_encode($legacyIv . $legacyTag . $legacyCipher);
-backup_assert(external_backup_decrypt($legacy) === $plain, 'legacy OPNGBK1 backups remain readable');
+backup_assert(
+    backup_through('external_backup_decrypt_stream', $legacy) === $plain,
+    'legacy OPNGBK1 backups remain readable'
+);
 
 $old = $directory . '/opng-20260101-123456-abcdef01.sql';
 $old_enc = $directory . '/opng-20260102-123456-abcdef02.enc';

@@ -58,21 +58,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             opng_error_redirect('error_database_unavailable', '../error.php');
         }
 
-        $limit = rate_limit_hit(
-            $db,
-            'mfa_challenge',
-            'user:' . $pending['user_id'] . '|' . client_ip(),
-            5,
-            300
-        );
-        if ($limit === RateLimitResult::Unavailable) {
-            $db->close();
-            opng_error_redirect('error_service_unavailable', '../error.php');
-        }
-        if ($limit === RateLimitResult::Limited) {
-            audit_log_record($db, $pending['user_id'], 'auth.mfa_limited', '');
-            $db->close();
-            opng_error_redirect('error_mfa_rate_limit', '../error.php');
+        // The second budget belongs to the account alone: many addresses must
+        // not add up to unlimited guesses of a six-digit code (SEC-37).
+        $account_key = 'user:' . $pending['user_id'];
+        $mfa_limits = [
+            ['mfa_challenge', $account_key . '|' . rate_limit_client(), 5, 300],
+            ['mfa_account', $account_key, 10, 900],
+        ];
+        foreach ($mfa_limits as [$limit_action, $limit_key, $limit_max, $limit_window]) {
+            $limit = rate_limit_hit($db, $limit_action, $limit_key, $limit_max, $limit_window);
+            if ($limit === RateLimitResult::Unavailable) {
+                $db->close();
+                opng_error_redirect('error_service_unavailable', '../error.php');
+            }
+            if ($limit === RateLimitResult::Limited) {
+                audit_log_record($db, $pending['user_id'], 'auth.mfa_limited', '');
+                $db->close();
+                opng_error_redirect('error_mfa_rate_limit', '../error.php');
+            }
         }
 
         $verified = mfa_verify_user_code($db, $pending['user_id'], $posted_code);
@@ -88,8 +91,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $form_error_key = 'error_mfa_code';
             $status = opng_error_status($form_error_key);
         } else {
-            rate_limit_clear($db, 'mfa_challenge', 'user:' . $pending['user_id'] . '|' . client_ip(), 300);
-            $redirect = auth_safe_redirect($pending['redirect']);
+            foreach ($mfa_limits as [$limit_action, $limit_key, , $limit_window]) {
+                rate_limit_clear($db, $limit_action, $limit_key, $limit_window);
+            }
             $completed = auth_complete_pending_mfa($db);
             $db->close();
             if (!$completed) {
@@ -97,7 +101,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 header('Location: login.php');
                 exit;
             }
-            header('Location: ' . $redirect);
+            header('Location: ../index.php');
             exit;
         }
     }

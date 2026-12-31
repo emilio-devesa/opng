@@ -3,15 +3,12 @@
 require_once __DIR__ . '/bootstrap.php';
 // Handles the create/reply POST. Refactor: centralized session/CSRF/rules.
 session_start_secured();
-require("includes/rules.php");
 require("includes/ratelimit.php");
-require("includes/paste_validation.php");
 require("includes/user_quota.php");
 require("includes/admin_metrics.php");
 require("includes/thread.php");
-require_once("includes/entry_access.php");
 require_once("includes/account_role.php");
-require_once("includes/captcha.php");
+require_once("includes/paste_form.php");
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     http_response_code(405);
@@ -20,38 +17,38 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 }
 
 if (!csrf_valid($_POST['csrf_token'] ?? null)) {
-    opng_error_redirect('error_csrf');
+    paste_form_reject('error_form_expired');
 }
 
 // Preserve leading/trailing whitespace exactly as pasted (indentation and the
 // final newline are meaningful in source code). Empty input is still rejected
 // by paste_validation_error(), which trims only for the emptiness check.
-$text = http_string_parameter($_POST, 'input_text', OPNG_MAX_PASTE_BYTES + 1, false);
-$topic = http_string_parameter($_POST, 'input_topic', OPNG_MAX_TOPIC_BYTES + 1);
+$text = http_string_parameter($_POST, 'input_text', PHP_INT_MAX, false);
+$topic = http_string_parameter($_POST, 'input_topic', PHP_INT_MAX);
 $language = http_string_parameter($_POST, 'input_language', 255);
 if ($text === null || $topic === null || $language === null) {
-    opng_error_redirect('error_invalid_paste');
+    paste_form_reject('error_invalid_paste');
 }
 
 $validation_error = paste_validation_error($text, $topic);
 if ($validation_error !== null || $language === '') {
-    opng_error_redirect($validation_error ?? 'error_language_required');
+    paste_form_reject($validation_error ?? 'error_language_required');
 }
 
 try {
     $rules = load_rules();
 } catch (RuntimeException $exception) {
-    opng_error_redirect('error_language_config');
+    paste_form_reject('error_language_config');
 }
 if (!isset($rules[$language])) {
-    opng_error_redirect('error_invalid_language');
+    paste_form_reject('error_invalid_language');
 }
 
 // Replies carry the parent entry ID in a hidden field. The relationship is
 // validated inside the transaction so a deleted parent cannot be referenced.
 $parent_id = http_string_parameter($_POST, 'parent_id', 255, false);
 if ($parent_id !== null && !http_valid_entry_id($parent_id)) {
-    opng_error_redirect('error_invalid_paste');
+    paste_form_reject('error_invalid_paste');
 }
 
 // Visibility, expiry and password protection apply to new roots. Replies
@@ -59,7 +56,7 @@ if ($parent_id !== null && !http_valid_entry_id($parent_id)) {
 // never make a private or protected thread public.
 $access_input = entry_access_input($_POST);
 if (is_string($access_input)) {
-    opng_error_redirect($access_input);
+    paste_form_reject($access_input);
 }
 $visibility = $access_input['visibility'];
 $protection_password = $access_input['password'];
@@ -70,31 +67,30 @@ $expires_at = entry_expiry_from_option($access_input['expiry']);
 $had_identity = isset($_SESSION['user_id']);
 $db = db_connect();
 if (!$db) {
-    opng_error_redirect('error_database_unavailable');
+    paste_form_reject('error_database_unavailable');
 }
 $user_id = http_positive_integer($_SESSION['user_id'] ?? null);
 if ($had_identity && $user_id === null) {
     $db->close();
-    header('Location: auth/login.php');
-    exit;
+    paste_form_reject('error_form_expired');
 }
 if ($user_id === null && $visibility === 'private') {
     $db->close();
-    opng_error_redirect('error_private_requires_login');
+    paste_form_reject('error_private_requires_login');
 }
 
 try {
     // Authenticated accounts get a larger budget than anonymous guests.
     $rate_limit_action = $user_id === null ? 'submit_guest' : 'submit_user';
     $rate_limit_max = $user_id === null ? 5 : 20;
-    $limit_result = rate_limit_hit($db, $rate_limit_action, client_ip(), $rate_limit_max, 60);
+    $limit_result = rate_limit_hit($db, $rate_limit_action, rate_limit_client(), $rate_limit_max, 60);
     if ($limit_result === RateLimitResult::Unavailable) {
         $db->close();
-        opng_error_redirect('error_service_unavailable');
+        paste_form_reject('error_service_unavailable');
     }
     if ($limit_result === RateLimitResult::Limited) {
         $db->close();
-        opng_error_redirect('error_paste_rate_limit');
+        paste_form_reject('error_paste_rate_limit');
     }
 
     // Guests must solve the local CAPTCHA. Validate it after the rate limit so
@@ -104,7 +100,7 @@ try {
         $captcha_answer = http_string_parameter($_POST, 'captcha_answer', 5);
         if (!captcha_validate($captcha_answer)) {
             $db->close();
-            opng_error_redirect('captcha_incorrect');
+            paste_form_reject('captcha_incorrect');
         }
     }
 
@@ -137,13 +133,19 @@ try {
         $db->rollback();
         $transaction_started = false;
         $db->close();
-        opng_error_redirect('error_database_operation');
+        paste_form_reject('error_database_operation');
     }
     if (!global_quota_allows($global_used, $text_bytes)) {
         $db->rollback();
         $transaction_started = false;
         $db->close();
-        opng_error_redirect('error_global_storage_quota');
+        paste_form_reject('error_global_storage_quota');
+    }
+    if ($user_id === null && !global_quota_allows($global_used, $text_bytes, guest_storage_quota_bytes())) {
+        $db->rollback();
+        $transaction_started = false;
+        $db->close();
+        paste_form_reject('error_guest_storage_quota');
     }
 
     $author_label = 'Guest';
@@ -154,20 +156,19 @@ try {
             $db->rollback();
             $transaction_started = false;
             $db->close();
-            opng_error_redirect('error_database_operation');
+            paste_form_reject('error_database_operation');
         }
         if ($usage['session_version'] !== (int) $_SESSION['session_version']) {
             $db->rollback();
             $db->close();
             session_forget_account();
-            header('Location: auth/login.php');
-            exit;
+            paste_form_reject('error_form_expired');
         }
         if (!user_quota_allows($usage, 0, $text_bytes)) {
             $db->rollback();
             $transaction_started = false;
             $db->close();
-            opng_error_redirect('error_storage_quota');
+            paste_form_reject('error_storage_quota');
         }
         $author_label = $usage['username'];
     }
@@ -182,7 +183,7 @@ try {
             $db->rollback();
             $transaction_started = false;
             $db->close();
-            opng_error_redirect('error_entry_not_found');
+            paste_form_reject('error_entry_not_found');
         }
         // A reply inherits the parent's access policy, so only an account that
         // can already view the thread may add to it. Otherwise a private or
@@ -192,7 +193,7 @@ try {
             $db->rollback();
             $transaction_started = false;
             $db->close();
-            opng_error_redirect('error_entry_not_found');
+            paste_form_reject('error_entry_not_found');
         }
     }
 
@@ -202,7 +203,7 @@ try {
         $db->rollback();
         $transaction_started = false;
         $db->close();
-        opng_error_redirect('error_thread_too_deep');
+        paste_form_reject('error_thread_too_deep');
     }
 
     $position_parent_id = $position['parent_id'];
@@ -250,7 +251,7 @@ try {
         $db->rollback();
         $transaction_started = false;
         $db->close();
-        opng_error_redirect('error_save_paste');
+        paste_form_reject('error_save_paste');
     }
     $stmt->close();
     $stmt = null;
@@ -284,7 +285,7 @@ try {
         $db->rollback();
         $transaction_started = false;
         $db->close();
-        opng_error_redirect('error_save_paste');
+        paste_form_reject('error_save_paste');
     }
     $stmt->close();
     $stmt = null;
@@ -298,7 +299,7 @@ try {
         $db->rollback();
         $transaction_started = false;
         $db->close();
-        opng_error_redirect('error_save_paste');
+        paste_form_reject('error_save_paste');
     }
 
     if (!$db->commit()) {
@@ -306,7 +307,7 @@ try {
         $db->rollback();
         $transaction_started = false;
         $db->close();
-        opng_error_redirect('error_save_paste');
+        paste_form_reject('error_save_paste');
     }
     $transaction_started = false;
     opng_instrument_transaction_end('commit');
@@ -322,7 +323,7 @@ try {
         $db->rollback();
     }
     $db->close();
-    opng_error_redirect('error_save_paste');
+    paste_form_reject('error_save_paste');
 }
 
 if ($parent_id !== null) {

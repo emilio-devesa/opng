@@ -22,10 +22,10 @@ if (!$db) {
     opng_error_redirect('error_database_unavailable', '../error.php');
 }
 $user_id = require_authenticated_user();
-$threads = trash_list_threads($db, $user_id);
+$is_admin = refresh_account_role($db) === 'admin';
+['threads' => $threads, 'next' => $next] = trash_list_threads($db, $user_id);
 $db->close();
 
-$retention_days = trash_retention_days();
 $flash = http_string_parameter($_GET, 'msg', 32, false);
 $flash_key = match ($flash) {
     'restored' => 'trash_restored',
@@ -66,18 +66,25 @@ require(__DIR__ . '/../includes/layout_header.php');
                         <td><?php echo opng_datetime_html($thread['deleted_at']); ?></td>
                         <td><?php echo (int) $thread['entries']; ?></td>
                         <td>
+                            <?php if (!$is_admin && !trash_author_can_restore($thread, $user_id)): ?>
+                            <span data-i18n="trash_removed_by_admin">Removed by an administrator. Only an administrator can restore it.</span>
+                            <?php else: ?>
                             <form method="post" action="trash_action.php" class="inline-form">
                                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
                                 <input type="hidden" name="action" value="restore">
                                 <input type="hidden" name="input_ID" value="<?php echo htmlspecialchars($thread['id'], ENT_QUOTES, 'UTF-8'); ?>">
                                 <button type="submit" data-i18n="trash_restore">Restore</button>
                             </form>
+                            <?php endif; ?>
                         </td>
                     </tr>
                 <?php endforeach; ?>
                 </tbody>
             </table>
         </div>
+        <?php endif; ?>
+        <?php if ($next !== null): ?>
+        <p><a href="trash.php?cursor=<?php echo urlencode($next); ?>" data-i18n="next">Next »</a></p>
         <?php endif; ?>
         <p><a href="security.php" data-i18n="security_title">Account security</a></p>
     </section>

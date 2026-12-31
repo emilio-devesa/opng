@@ -25,6 +25,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 require __DIR__ . '/../src/config.php';
+require_once __DIR__ . '/../src/includes/db_session.php';
 require __DIR__ . '/../src/includes/password_validation.php';
 
 /**
@@ -85,7 +86,6 @@ function create_admin_usage(): never
 
 function create_admin_prompt(string $label, bool $hidden = false): string
 {
-    fwrite(STDOUT, $label);
     $stty_state = null;
     if ($hidden && function_exists('shell_exec') && PHP_OS_FAMILY !== 'Windows') {
         $stty_state = shell_exec('stty -g 2>/dev/null');
@@ -96,6 +96,8 @@ function create_admin_prompt(string $label, bool $hidden = false): string
         }
     }
 
+    // Ask once the echo is off: an answer that arrives at once was shown (SEC-52).
+    fwrite(STDOUT, $label);
     $value = fgets(STDIN);
     if ($stty_state !== null) {
         shell_exec('stty ' . escapeshellarg(trim($stty_state)) . ' 2>/dev/null');
@@ -174,7 +176,7 @@ try {
 
     mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
     $db = new mysqli($mysql_server, $mysql_username, $mysql_password, $mysql_dbname);
-    $db->set_charset('utf8mb4');
+    db_configure_session($db);
 
     // Check the account state before asking for a password: the container
     // --if-empty path must be safe and non-interactive on every restart.

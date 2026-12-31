@@ -8,7 +8,16 @@ rollback.
 ## 1. Read the release notes and take a backup
 
 Read `CHANGELOG.md` and the GitHub release notes for the target version. Note
-the minimum PHP/MySQL versions and any schema migration.
+the minimum PHP/MySQL versions and any schema migration, and compare them with
+yours before you replace anything:
+
+```bash
+php -v                                       # the website may use another PHP
+mysql -h localhost -u opng_runtime -p -e 'SELECT VERSION()'
+```
+
+If one of them is too old, update it first and check that the installed version
+of OPNG still works. Then take the backup:
 
 ```bash
 cd /path/to/opng
@@ -17,7 +26,8 @@ sha256sum /secure/backups/opng-before-upgrade.sql > /secure/backups/opng-before-
 ```
 
 Confirm the dump is non-empty and copy it off the host. The dump contains
-password hashes and reset tokens; protect it like the database.
+password hashes, encrypted MFA secrets and every paste; protect it like the
+database.
 
 ## 2. Put the site in maintenance mode (recommended)
 
@@ -31,7 +41,6 @@ Preserve these items from the old installation:
 
 ```text
 src/config.php                  # your credentials and environment overrides
-src/assets/vendor/              # only if you replaced the bundled runtime
 any custom branding or extra assets you added
 ```
 
@@ -40,9 +49,13 @@ Then extract the new artifact and copy everything else:
 ```bash
 rsync -a --delete \
   --exclude 'src/config.php' \
-  --exclude 'src/assets/vendor/' \
   /extracted/opng-<version>/ /path/to/opng/
 ```
+
+`--delete` removes every file that the new version does not contain: add an
+`--exclude` for each of your own files, and run it first with `--dry-run
+--itemize-changes`. Do not exclude `src/assets/vendor/`: it holds the bundled
+libraries, which change between versions.
 
 Do not copy `src/config.example.php` over `src/config.php`. Keep `tools/` and
 `database/` outside the HTTP document root.
@@ -64,12 +77,14 @@ each one in `schema_migrations`. A lighter option, when the database already
 matches the v1.0 bootstrap, is:
 
 ```bash
+OPNG_INSTALL_DB_USER=opng_migrator \
+OPNG_INSTALL_DB_PASS='replace-migration-secret' \
 php tools/migrate.php
 ```
 
-`tools/migrate.php` only applies pending migrations and uses the runtime
-credentials in `src/config.php`, so those credentials need DDL for that run.
-Prefer `tools/install.php` with the dedicated migration account.
+`tools/migrate.php` only applies pending migrations. Without
+`OPNG_INSTALL_DB_USER` it uses the runtime credentials in `src/config.php`,
+which would need DDL privileges.
 
 Both commands are safe to rerun. A failed migration stops the command and is
 not recorded; fix the reported problem and resume.
@@ -191,6 +206,78 @@ Configure the Phase 13 services before enabling them:
   `meta.next_cursor`) and rejects `offset`; `/api/v1/` keeps its offset
   contract, so existing clients do not change. No data migration is required.
 
+### From 1.4.x to 1.5
+
+- **PHP 8.3 and MySQL 8.4 or MariaDB 11 are now the minimum**; see the exact
+  patches in the [requirements](INSTALL-CLASSIC.md#requirements). PHP 8.2, MySQL
+  5.7 and 8.0 and MariaDB 10 are no longer accepted, because their maintenance
+  ended or OPNG was never tested with them. The installer and the migrations stop
+  on them without changing the database. Version 1.4.0 also works on the new
+  ones, so update the platform first and OPNG afterwards.
+- `0011_trash_actor_and_totp_step` adds `entries.deleted_by` and
+  `users.mfa_last_step`, and drops `idx_entries_date`, which `idx_entries_cursor`
+  already covers. MySQL and MariaDB rebuild `entries` for it, so keep the site in
+  maintenance mode: allow about as long as an `OPTIMIZE TABLE`, and free disk
+  space for another copy of the table. Threads already in the trash take their
+  author from the audit log.
+- `0012_orphan_threads` turns the replies whose thread no longer exists into
+  threads of their own. They were left behind when an account was deleted with
+  its pastes.
+- **Every administrator needs a second factor.** Those who have none set it up
+  the next time they sign in, so set `OPNG_MFA_KEY` first (see
+  [Configure the application](INSTALL-CLASSIC.md#3-configure-the-application)).
+  Without the key only the lowest-id administrator is stopped, as before, and
+  the doctor fails. MFA can no longer be turned off, only moved to another
+  device.
+- An authentication code works once. Two confirmations in a row need two codes.
+- An author can no longer restore a thread that an administrator removed.
+- Resetting a forgotten password revokes the API tokens of the account.
+- `tools/restore.php` and `tools/migrate.php` now read the migration account from
+  `OPNG_INSTALL_DB_USER`/`OPNG_INSTALL_DB_PASS`, like the installer. With the
+  recommended DML-only runtime account they could not work before.
+- `tools/restore.php` reads encrypted external copies (`.enc`) when
+  `OPNG_BACKUP_KEY` holds the key they were written with.
+- Check that `php tools/trash_purge.php` runs every day: earlier versions of the
+  classic and container guides did not schedule it. The doctor now warns when
+  trashed threads outlive their retention period.
+- **Dates are stored in UTC** and shown in the time zone of each visitor. Earlier
+  versions stored most of them in the time zone of the database server. If yours
+  is UTC (`SELECT NOW(), UTC_TIMESTAMP();` gives the same time twice), there is
+  nothing to do. Otherwise the older pastes and audit events keep their local
+  time, so they appear a few hours off. To convert them, run this **once** with
+  the runtime account, after the migrations and before you open the site again.
+  Take the backup first: a second run would move the dates twice.
+
+  ```sql
+  START TRANSACTION;
+  UPDATE entries SET
+      date = CONVERT_TZ(date, @@global.time_zone, '+00:00'),
+      deleted_at = CONVERT_TZ(deleted_at, @@global.time_zone, '+00:00');
+  UPDATE audit_log SET created_at = CONVERT_TZ(created_at, @@global.time_zone, '+00:00');
+  UPDATE api_tokens SET
+      created_at = CONVERT_TZ(created_at, @@global.time_zone, '+00:00'),
+      last_used_at = CONVERT_TZ(last_used_at, @@global.time_zone, '+00:00'),
+      revoked_at = CONVERT_TZ(revoked_at, @@global.time_zone, '+00:00');
+  COMMIT;
+  ```
+
+  Do not convert `entries.expires_at` or `api_tokens.expires_at`, which were
+  already UTC, nor `users.created_at`, which the server converts by itself.
+- Expired pastes are hidden but stay in the database, as before. Set
+  `OPNG_EXPIRED_RETENTION_DAYS` (0 to 3650) to make `tools/trash_purge.php`
+  delete them that many days after they expire.
+- With `OPNG_BACKUP_KEY` set, copies in S3-compatible storage are now encrypted
+  and end in `.enc`. Keep that key: without it they cannot be restored. OPNG
+  does not delete old copies from the bucket, so set a lifecycle rule there.
+- Guests cannot publish once the text uses 90% of `OPNG_STORAGE_QUOTA_BYTES`.
+  From that point `/healthz.php` answers `{"status":"ok","storage":"low"}`
+  instead of an error, so adjust any monitor that compares the whole body.
+- Outgoing mail fails when `OPNG_MAIL_SMTP_ENCRYPTION=none` is combined with a
+  user and password for a server on another machine. Use `tls` or `ssl`.
+- Copy the web server profile of `deploy/` that you use. Security headers are no
+  longer sent twice, the Apache virtual host blocks internal files by itself,
+  and hidden-file rules allow `/.well-known/` for certificate renewal.
+
 After any manual import, bulk insert or restore that bypassed the application,
 rebuild and verify the counters:
 
@@ -212,8 +299,7 @@ OPNG_PUBLIC_URL=https://paste.example.com php tools/doctor.php
 
 Fix every failure. Then verify:
 
-1. Sign in as an administrator; enroll MFA if this is the lowest-id
-   administrator.
+1. Sign in as an administrator and enroll MFA if the account has none yet.
 2. Load an existing paste and its **History** tab.
 3. Create a paste, reply, edit and delete a reply; restore it from the trash.
 4. Mark a paste unlisted/private, set an expiry and a password, and confirm the
@@ -238,6 +324,8 @@ If the new version is not viable:
 3. Restore the SQL backup into the existing database or a fresh one:
 
    ```bash
+   OPNG_INSTALL_DB_USER=opng_migrator \
+   OPNG_INSTALL_DB_PASS='replace-migration-secret' \
    php tools/restore.php --file=/secure/backups/opng-before-upgrade.sql \
      --checksum=/secure/backups/opng-before-upgrade.sql.sha256
    ```

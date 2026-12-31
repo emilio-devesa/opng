@@ -157,10 +157,15 @@ visibility_assert(entry_access_input([])['visibility'] === 'public', 'omitted vi
 foreach ([
     ['visibility' => null], ['visibility' => []], ['visibility' => str_repeat('x', 17)],
     ['expiry' => []], ['expiry' => 'invalid'], ['protection_password' => []],
-    ['protection_password' => str_repeat('é', 37)], ['remove_protection' => ['yes']],
+    ['protection_password' => str_repeat('é', 37)], ['remove_protection' => ['yes']], ['remove_protection' => 'maybe'],
+    ['protection_password' => 'secret', 'remove_protection' => 'yes'],
 ] as $bad) {
     visibility_assert(is_string(entry_access_input($bad)), 'malformed privacy fields return an error');
 }
+visibility_assert(
+    entry_access_input(['remove_protection' => 'yes'])['remove'] && !entry_access_input(['remove_protection' => 'no'])['remove'],
+    'the protection is removed only when the box is ticked'
+);
 visibility_assert(
     entry_access_input(['protection_password' => str_repeat('é', 36)])['password'] === str_repeat('é', 36),
     'a valid 72-byte password is preserved verbatim'
@@ -209,8 +214,8 @@ visibility_assert(
 );
 $unlock_source = (string) file_get_contents(__DIR__ . '/../src/unlock.php');
 visibility_assert(
-    str_contains($unlock_source, "rate_limit_hit(\$db, 'entry_unlock', entry_unlock_rate_limit_key(\$root_id, client_ip())")
-        && str_contains($unlock_source, "rate_limit_clear(\$db, 'entry_unlock', entry_unlock_rate_limit_key(\$root_id, client_ip())")
+    str_contains($unlock_source, "rate_limit_hit(\$db, 'entry_unlock', entry_unlock_rate_limit_key(\$root_id, rate_limit_client())")
+        && str_contains($unlock_source, "rate_limit_clear(\$db, 'entry_unlock', entry_unlock_rate_limit_key(\$root_id, rate_limit_client())")
         && str_contains($unlock_source, "audit_log_record(\$db, \$user_id, 'entry.unlock', \$id)"),
     'unlock.php limits the thread root while the audit keeps the concrete entry'
 );
@@ -218,7 +223,7 @@ $index_source = (string) file_get_contents(__DIR__ . '/../src/index.php');
 $cursor_source = (string) file_get_contents(__DIR__ . '/../src/includes/pagination_cursor.php');
 visibility_assert(
     str_contains($index_source, 'build_listing_query(')
-        && str_contains($index_source, 'refresh_account_role($db)')
+        && str_contains($index_source, 'current_viewer($db)')
         && str_contains($cursor_source, 'entry_listing_filter_sql('),
     'the home listing applies the viewer-aware filter through the cursor query'
 );

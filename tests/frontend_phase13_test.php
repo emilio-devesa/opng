@@ -32,8 +32,8 @@ $root = dirname(__DIR__);
 $worker = (string) file_get_contents($root . '/src/assets/js/highlight-worker.js');
 frontend_phase13_assert($worker !== '', 'the highlighting worker exists');
 frontend_phase13_assert(
-    str_contains($worker, 'importScripts("../vendor/highlight.min.js")'),
-    'the worker loads the same highlight.js bundle as the page'
+    str_contains($worker, 'importScripts("../vendor/highlight.min.js" + self.location.search)'),
+    'the worker loads the highlight.js bundle with its own version'
 );
 frontend_phase13_assert(
     str_contains($worker, 'self.postMessage({') && str_contains($worker, 'ok: false'),
@@ -46,11 +46,13 @@ frontend_phase13_assert(
 
 $copy = (string) file_get_contents($root . '/src/assets/js/copy.js');
 frontend_phase13_assert(
-    str_contains($copy, 'new Worker("assets/js/highlight-worker.js")'),
-    'the page starts the highlighting worker'
+    str_contains($copy, 'const assetVersion = new URL(document.currentScript.src).search;')
+        && str_contains($copy, 'new Worker("assets/js/highlight-worker.js" + assetVersion)'),
+    'the page starts the highlighting worker with the version of the assets (PERF-21)'
 );
 frontend_phase13_assert(
-    str_contains($copy, 'highlightOnMainThread()') && str_contains($copy, 'worker.onerror = fallback'),
+    preg_match('/worker\.onerror = function \(\) \{\s*worker\.terminate\(\);\s*highlightOnMainThread\(\);/', $copy) === 1
+        && str_contains($copy, 'library.src = "assets/vendor/highlight.min.js" + assetVersion;'),
     'highlighting falls back to the main thread when the worker fails'
 );
 frontend_phase13_assert(

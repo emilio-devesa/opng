@@ -31,17 +31,17 @@ function mfa_key(): ?string
         return $key;
     }
 
-    $raw = getenv('OPNG_MFA_KEY');
-    if (!is_string($raw) || trim($raw) === '') {
-        return $key = null;
-    }
+    return $key = mfa_decode_key(getenv('OPNG_MFA_KEY'));
+}
 
-    $decoded = base64_decode(trim($raw), true);
-    if (!is_string($decoded) || strlen($decoded) !== 32) {
-        return $key = null;
-    }
+/**
+ * Decode an OPNG_MFA_KEY value: 32 bytes encoded as base64.
+ */
+function mfa_decode_key(mixed $raw): ?string
+{
+    $decoded = is_string($raw) ? base64_decode(trim($raw), true) : false;
 
-    return $key = $decoded;
+    return is_string($decoded) && strlen($decoded) === 32 ? $decoded : null;
 }
 
 /**
@@ -168,24 +168,25 @@ function mfa_totp(string $secret, ?int $timestamp = null, int $digits = OPNG_MFA
 }
 
 /**
- * Verify a TOTP code, allowing one period of clock drift in either direction.
+ * Period to which a valid TOTP code belongs, allowing one period of clock
+ * drift in either direction, or null when the code is not valid.
  */
-function mfa_verify_totp(string $secret, string $code, ?int $timestamp = null): bool
+function mfa_totp_step(string $secret, string $code, ?int $timestamp = null): ?int
 {
     $code = preg_replace('/\s+/', '', $code) ?? '';
     if (preg_match('/\A\d{' . OPNG_MFA_DIGITS . '}\z/', $code) !== 1) {
-        return false;
+        return null;
     }
 
-    $now = $timestamp ?? time();
-    for ($offset = -OPNG_MFA_WINDOW; $offset <= OPNG_MFA_WINDOW; $offset++) {
-        $candidate = mfa_totp($secret, $now + ($offset * OPNG_MFA_PERIOD));
+    $current = intdiv($timestamp ?? time(), OPNG_MFA_PERIOD);
+    for ($step = $current - OPNG_MFA_WINDOW; $step <= $current + OPNG_MFA_WINDOW; $step++) {
+        $candidate = mfa_totp($secret, $step * OPNG_MFA_PERIOD);
         if (is_string($candidate) && hash_equals($candidate, $code)) {
-            return true;
+            return $step;
         }
     }
 
-    return false;
+    return null;
 }
 
 /**
@@ -378,11 +379,19 @@ function mfa_user_record(mysqli $db, int $userId): ?array
 }
 
 /**
- * The lowest-id administrator must enroll before using the account. Other
- * administrators may enable MFA voluntarily from the security page.
+ * Whether an administrator without a second factor must enroll at login.
+ *
+ * Every administrator must, provided that the installation can encrypt their
+ * secret. Without a valid OPNG_MFA_KEY only the lowest-id administrator is
+ * stopped (enrollment fails closed) and the doctor reports the failure, so a
+ * missing key does not lock everybody out.
  */
-function mfa_is_first_admin(mysqli $db, int $userId): bool
+function mfa_enrollment_required(mysqli $db, int $userId): bool
 {
+    if (mfa_key() !== null) {
+        return true;
+    }
+
     $stmt = $db->prepare(
         "SELECT MIN(id) AS first_admin FROM users WHERE role = 'admin'"
     );
@@ -404,31 +413,29 @@ function mfa_is_first_admin(mysqli $db, int $userId): bool
 }
 
 /**
- * Whether this account must present a second factor at login.
+ * Accept each TOTP period once, so a code that somebody saw or intercepted is
+ * useless after its first use (SEC-45). The conditional UPDATE also decides
+ * between two simultaneous requests.
  */
-/**
- * @param array<string, mixed> $record
- */
-function mfa_requires_challenge(array $record): bool
+function mfa_consume_totp_step(mysqli $db, int $userId, int $step): bool
 {
-    return $record['role'] === 'admin' && $record['mfa_enabled'];
+    $stmt = $db->prepare(
+        'UPDATE users SET mfa_last_step = ?
+         WHERE id = ? AND (mfa_last_step IS NULL OR mfa_last_step < ?)'
+    );
+    if (!$stmt) {
+        return false;
+    }
+    $stmt->bind_param('iii', $step, $userId, $step);
+    $stmt->execute();
+    $accepted = $stmt->affected_rows === 1;
+    $stmt->close();
+
+    return $accepted;
 }
 
 /**
- * Whether this account must enroll before the session can be completed.
- */
-/**
- * @param array<string, mixed> $record
- */
-function mfa_requires_enrollment(mysqli $db, array $record): bool
-{
-    return $record['role'] === 'admin'
-        && !$record['mfa_enabled']
-        && mfa_is_first_admin($db, $record['id']);
-}
-
-/**
- * Verify a TOTP code or consume a recovery code for an account.
+ * Consume a TOTP code or a recovery code for an account.
  */
 function mfa_verify_user_code(mysqli $db, int $userId, string $code): bool
 {
@@ -442,20 +449,32 @@ function mfa_verify_user_code(mysqli $db, int $userId, string $code): bool
         return false;
     }
 
-    if (mfa_verify_totp($secret, $code)) {
-        return true;
+    $step = mfa_totp_step($secret, $code);
+    if ($step !== null) {
+        return mfa_consume_totp_step($db, $userId, $step);
     }
 
     return mfa_consume_recovery_code($db, $userId, $code);
 }
 
 /**
- * Persist a confirmed enrollment.
+ * Persist a confirmed enrollment. $step is the period of the code that
+ * confirmed it, which must not work again.
+ *
+ * With $replace, the new secret takes the place of an active one in a single
+ * step: until then, the previous device keeps working.
  *
  * @param list<string> $recoveryCodes
  */
-function mfa_enable_for_user(mysqli $db, int $userId, int $version, string $secret, array $recoveryCodes): bool
-{
+function mfa_enable_for_user(
+    mysqli $db,
+    int $userId,
+    int $version,
+    string $secret,
+    int $step,
+    array $recoveryCodes,
+    bool $replace = false
+): bool {
     $encrypted = mfa_encrypt_secret($secret);
     if ($encrypted === null) {
         return false;
@@ -465,15 +484,16 @@ function mfa_enable_for_user(mysqli $db, int $userId, int $version, string $secr
         $db->begin_transaction();
         $stmt = $db->prepare(
             "UPDATE users
-             SET mfa_secret = ?, mfa_enabled = 1, mfa_enrolled_at = NOW(),
+             SET mfa_secret = ?, mfa_enabled = 1, mfa_enrolled_at = NOW(), mfa_last_step = ?,
                  session_version = session_version + 1
-             WHERE id = ? AND role = 'admin' AND session_version = ? AND mfa_enabled = 0"
+             WHERE id = ? AND role = 'admin' AND session_version = ? AND mfa_enabled = ?"
         );
         if (!$stmt) {
             $db->rollback();
             return false;
         }
-        $stmt->bind_param('sii', $encrypted, $userId, $version);
+        $enabled = $replace ? 1 : 0;
+        $stmt->bind_param('siiii', $encrypted, $step, $userId, $version, $enabled);
         $stmt->execute();
         $updated = $stmt->affected_rows === 1;
         $stmt->close();
@@ -491,54 +511,6 @@ function mfa_enable_for_user(mysqli $db, int $userId, int $version, string $secr
             opng_log_exception('mfa_enable_rollback_failed', $rollbackException);
         }
         opng_log_exception('mfa_enable_failed', $exception);
-        return false;
-    }
-}
-
-/**
- * Disable MFA and discard the recovery codes.
- */
-function mfa_disable_for_user(mysqli $db, int $userId): bool
-{
-    try {
-        $db->begin_transaction();
-        $stmt = $db->prepare(
-            'UPDATE users
-             SET mfa_secret = NULL, mfa_enabled = 0, mfa_enrolled_at = NULL,
-                 session_version = session_version + 1
-             WHERE id = ?'
-        );
-        if (!$stmt) {
-            $db->rollback();
-            return false;
-        }
-        $stmt->bind_param('i', $userId);
-        $stmt->execute();
-        $updated = $stmt->affected_rows === 1;
-        $stmt->close();
-        if (!$updated) {
-            $db->rollback();
-            return false;
-        }
-
-        $delete = $db->prepare('DELETE FROM mfa_recovery_codes WHERE user_id = ?');
-        if (!$delete) {
-            $db->rollback();
-            return false;
-        }
-        $delete->bind_param('i', $userId);
-        $delete->execute();
-        $delete->close();
-
-        $db->commit();
-        return true;
-    } catch (Throwable $exception) {
-        try {
-            $db->rollback();
-        } catch (Throwable $rollbackException) {
-            opng_log_exception('mfa_disable_rollback_failed', $rollbackException);
-        }
-        opng_log_exception('mfa_disable_failed', $exception);
         return false;
     }
 }

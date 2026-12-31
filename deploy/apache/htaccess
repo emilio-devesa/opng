@@ -13,7 +13,9 @@
 </FilesMatch>
 
 # ------------------------------------------------------------------
-# Custom error documents (ROB-13).
+# Custom error documents (ROB-13). They render the shared layout and the
+# localized catalog. Adjust the leading path when the app is deployed under a
+# subdirectory instead of the document root.
 # ------------------------------------------------------------------
 ErrorDocument 404 /404.php
 ErrorDocument 500 /500.php
@@ -29,7 +31,8 @@ ErrorDocument 500 /500.php
     RewriteRule ^classes(?:/|$) - [R=404,L]
     RewriteRule ^(?:tests|tools|database|deploy|docs)(?:/|$) - [R=404,L]
     RewriteRule ^install\.php$ - [R=404,L]
-    RewriteRule ^\. - [R=404,L]
+    # Hidden files, except the ACME challenges used to renew certificates.
+    RewriteRule (?:^|/)\.(?!well-known(?:/|$)) - [R=404,L]
 </IfModule>
 
 <FilesMatch "^(?:composer\.(?:json|lock)|phpstan\.neon|.*\.md|.*\.dist)$">
@@ -48,6 +51,16 @@ Options -Indexes
 # exceptions are needed.
 # ------------------------------------------------------------------
 <IfModule mod_headers.c>
+    # Apache is the only source of these headers. PHP sends its own copies for
+    # servers without this block; they live in another table, so clear them
+    # first or the response would carry each header twice.
+    Header onsuccess unset X-Content-Type-Options
+    Header onsuccess unset X-Frame-Options
+    Header onsuccess unset Referrer-Policy
+    Header onsuccess unset Content-Security-Policy
+    Header onsuccess unset Permissions-Policy
+    Header onsuccess unset Cross-Origin-Opener-Policy
+    Header onsuccess unset Cross-Origin-Resource-Policy
     Header always set X-Content-Type-Options "nosniff"
     Header always set X-Frame-Options "DENY"
     Header always set Referrer-Policy "strict-origin-when-cross-origin"
@@ -55,6 +68,13 @@ Options -Indexes
     Header always set Permissions-Policy "geolocation=(), camera=(), microphone=()"
     Header always set Cross-Origin-Opener-Policy "same-origin"
     Header always set Cross-Origin-Resource-Policy "same-origin"
+    <Files "reset_password.php">
+        Header always set Referrer-Policy "no-referrer"
+    </Files>
+    <Files "healthz.php">
+        Header always set Referrer-Policy "no-referrer"
+        Header always set Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+    </Files>
     # HSTS is only meaningful on TLS responses. Browsers ignore it over HTTP.
     Header always set Strict-Transport-Security "max-age=15768000" env=HTTPS
 </IfModule>

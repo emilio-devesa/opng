@@ -67,6 +67,11 @@ spl_autoload_register(static function (string $class): void {
     }
 });
 
+// HEAD is a GET without the body, which PHP already leaves out (ROB-37).
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'HEAD') {
+    $_SERVER['REQUEST_METHOD'] = 'GET';
+}
+
 // Foundation libraries: constants, session helpers, input validation, shared
 // messages, translations, logging, assets, CSRF, icons and the database
 // helper. Domain modules (auth, captcha, backups, pagination, ...) stay in the

@@ -35,13 +35,13 @@ $role = refresh_account_role($db) ?? 'guest';
 $thread = trash_thread_for_restore($db, $input_ID);
 if (
     $thread === null
-    || ($role !== 'admin' && (int) ($thread['user_id'] ?? 0) !== $user_id)
+    || ($role !== 'admin' && !trash_author_can_restore($thread, $user_id))
 ) {
     $db->close();
     opng_error_redirect('error_permission', '../error.php');
 }
 
-$restored = trash_restore_thread($db, $input_ID) > 0;
+$restored = trash_restore_thread($db, $input_ID, $role === 'admin' ? null : $user_id) > 0;
 if ($restored) {
     audit_log_record($db, $user_id, 'entry.restore', $input_ID);
 }

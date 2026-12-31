@@ -11,7 +11,7 @@ declare(strict_types=1);
 // kept in plain text.
 //
 // Usage:
-//   $result = rate_limit_hit($db, 'login', client_ip() . '|' . $email, 5, 600);
+//   $result = rate_limit_hit($db, 'login', rate_limit_client() . '|' . $email, 5, 600);
 //   if ($result === RateLimitResult::Limited) { ... }      // 429
 //   if ($result === RateLimitResult::Unavailable) { ... }  // 503
 //
@@ -74,22 +74,24 @@ function trusted_proxy_ranges(): array
  */
 function ip_in_ranges(string $ip, array $ranges): bool
 {
+    $ip_binary = ip_binary($ip);
+    if ($ip_binary === null) {
+        return false;
+    }
+
     foreach ($ranges as $range) {
-        if (!str_contains($range, '/')) {
-            if ($ip === $range) {
-                return true;
-            }
+        [$subnet, $bits] = explode('/', $range, 2) + [1 => null];
+        $subnet_binary = ip_binary($subnet);
+        if ($subnet_binary === null || strlen($ip_binary) !== strlen($subnet_binary)) {
             continue;
         }
 
-        [$subnet, $bits] = explode('/', $range, 2);
-        $ip_binary = inet_pton($ip);
-        $subnet_binary = inet_pton($subnet);
-        if ($ip_binary === false || $subnet_binary === false || strlen($ip_binary) !== strlen($subnet_binary)) {
+        // A mapped subnet (::ffff:192.0.2.0/120) counts its 96 prefix bits.
+        $mapped = strlen($subnet_binary) === 4 && str_contains($subnet, ':');
+        $bits = $bits === null ? strlen($subnet_binary) * 8 : (int) $bits - ($mapped ? 96 : 0);
+        if ($bits < 0) {
             continue;
         }
-
-        $bits = (int) $bits;
         $whole_bytes = intdiv($bits, 8);
         $remaining_bits = $bits % 8;
 
@@ -110,6 +112,40 @@ function ip_in_ranges(string $ip, array $ranges): bool
     }
 
     return false;
+}
+
+/**
+ * Binary form of an address, so different spellings of it compare equal.
+ * An IPv4 client that reaches a dual-stack socket (::ffff:192.0.2.1) is IPv4.
+ */
+function ip_binary(string $ip): ?string
+{
+    $binary = @inet_pton($ip);
+    if ($binary === false) {
+        return null;
+    }
+
+    return str_starts_with($binary, str_repeat("\0", 10) . "\xff\xff") ? substr($binary, 12) : $binary;
+}
+
+/**
+ * Rate-limit key for the client address.
+ *
+ * One IPv6 customer controls at least a /64, so all its addresses share a
+ * budget; otherwise a new address would mean a new allowance (SEC-37).
+ */
+function rate_limit_client(): string
+{
+    $ip = client_ip();
+    $binary = ip_binary($ip);
+    if ($binary === null) {
+        return $ip;
+    }
+    if (strlen($binary) === 4) {
+        return (string) inet_ntop($binary);
+    }
+
+    return inet_ntop(substr($binary, 0, 8) . str_repeat("\0", 8)) . '/64';
 }
 
 function normalized_forwarded_ip(string $value): ?string
@@ -178,10 +214,6 @@ function client_ip(): string
 }
 
 /**
- * Read the current counter without recording a new attempt. Used to reject a
- * request before paying for bcrypt when the bucket is already exhausted.
- */
-/**
  * Hash a rate-limit key for one specific window.
  *
  * Including the window in the hash lets the table keep the current and the
@@ -213,6 +245,10 @@ function rate_limit_estimate(int $current_hits, int $previous_hits, int $window_
     return $current_hits + ($previous_hits * $previous_weight);
 }
 
+/**
+ * Read the current counter without recording a new attempt. Used to reject a
+ * request before paying for bcrypt when the bucket is already exhausted.
+ */
 function rate_limit_status(mysqli $db, string $action, string $key, int $limit, int $window): RateLimitResult
 {
     if ($limit < 1 || $window < 1 || $action === '' || strlen($action) > 32) {

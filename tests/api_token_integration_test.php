@@ -229,7 +229,20 @@ try {
     if (api_token_authenticate($db, $expired['clear']) !== null) {
         api_token_fail('an expired token was accepted');
     }
-    api_token_pass('expired tokens are rejected');
+    // The deadline is UTC: neither time zone may move it (ROB-31).
+    foreach (['America/New_York' => '-05:00', 'Asia/Kolkata' => '+05:30'] as $zone => $offset) {
+        date_default_timezone_set($zone);
+        $db->query("SET SESSION time_zone = '{$offset}'");
+        foreach (['- INTERVAL 1 MINUTE' => false, '+ INTERVAL 1 MINUTE' => true] as $interval => $accepted) {
+            $db->query("UPDATE api_tokens SET expires_at = UTC_TIMESTAMP() {$interval} WHERE id = " . $expired['id']);
+            if ((api_token_authenticate($db, $expired['clear']) !== null) !== $accepted) {
+                api_token_fail("the expiry of a token moves with the time zone {$zone}");
+            }
+        }
+    }
+    date_default_timezone_set($previousZone);
+    $db->query('SET SESSION time_zone = DEFAULT');
+    api_token_pass('expired tokens are rejected in every time zone');
 
     if (!api_token_revoke($db, (int) $created['id'], $user_id)) {
         api_token_fail('the owner could not revoke the token');

@@ -20,14 +20,21 @@ if (PHP_SAPI !== 'cli') {
     exit("This script can only be run from the command line.\n");
 }
 
+require __DIR__ . '/../src/includes/cli.php';
+
+foreach (cli_arguments() as $argument) {
+    cli_reject($argument, 'php tools/metrics_refresh.php');
+}
+
 require __DIR__ . '/../src/config.php';
+require_once __DIR__ . '/../src/includes/db_session.php';
 require __DIR__ . '/../src/includes/admin_metrics.php';
 
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 
 try {
     $db = new mysqli($mysql_server, $mysql_username, $mysql_password, $mysql_dbname);
-    $db->set_charset('utf8mb4');
+    db_configure_session($db);
 
     $metrics = admin_metrics_compute($db);
     admin_metrics_write_cache($db, $metrics);

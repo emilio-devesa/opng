@@ -38,6 +38,8 @@ Edit `deploy/apple-container/opng.env`:
   If MFA is already enrolled, use its original key.
 - Set the first administrator values. The entrypoint creates the account only
   when all three are present and no administrator exists.
+- Add any other setting that you need, such as mail or external backups:
+  [`src/config.example.php`](../src/config.example.php) lists them all.
 - Leave `OPNG_FORCE_HTTPS` empty while testing on `http://127.0.0.1:8080`.
   Set it to `1` only when a TLS proxy terminates HTTPS in front of the app;
   otherwise the session cookie is marked `Secure` and login fails.
@@ -98,7 +100,7 @@ The script:
 2. Creates the `opng-db-data` and `opng-backups` volumes (20 GB each).
 3. Starts `mariadb:11` with the database from the environment file. Port
    3306 is **not** published to the host.
-4. Builds `opng-app:1.4.0` from `deploy/apple-container/Containerfile` when it
+4. Builds `opng-app:1.5.0` from `deploy/apple-container/Containerfile` when it
    is missing or `--build` is given.
 5. Runs any requested migration with `--rm`, hands `opng-backups` to
    `www-data`, then starts the app with `--read-only` and tmpfs for `/tmp`,
@@ -112,7 +114,7 @@ a paste and reply to it.
 Useful options:
 
 ```bash
-./deploy/apple-container/start.sh --env /secure/opng.env --image opng-app:1.0.1
+./deploy/apple-container/start.sh --env /secure/opng.env --image opng-app:upgrade
 ```
 
 ## 3. Verify
@@ -126,7 +128,8 @@ container logs opng-db
 
 The health endpoint returns `200 {"status":"ok"}` when the database, schema
 and storage headroom are usable. It returns `503` without leaking credentials
-or internals. The schema version is only included when the request sends the
+or internals. From 90% of the storage quota the answer adds `"storage":"low"`,
+still with `200`. The schema version is only included when the request sends the
 optional `OPNG_HEALTHZ_DETAIL_TOKEN` as a bearer token; the container
 healthcheck does not need it.
 
@@ -165,7 +168,7 @@ is explicit. `--if-empty` is idempotent and used by the entrypoint. Prefer
 `OPNG_ADMIN_PASSWORD` or the interactive prompt; `--password=` is rejected
 unless `--allow-argv-password` is explicit.
 
-## 5. Backups and restores
+## 5. Backups, restores and the trash purge
 
 ```bash
 ./deploy/apple-container/backup.sh
@@ -194,6 +197,10 @@ Allow enough host temporary space for the dump.
 ./deploy/apple-container/restore.sh ./before-upgrade.sql
 ```
 
+Encrypted external copies (`.enc`) are restored the same way, with the
+`OPNG_BACKUP_KEY` they were written with in the env file. The dump is decrypted
+in the same private directory, never in the container's memory-backed `/tmp`.
+
 The restore tool verifies the checksum, rejects dumps containing
 `CREATE DATABASE`/`USE` unless explicitly allowed, and asks you to type
 `RESTORE`. `--force` is for automation only. Test restores in a disposable
@@ -203,6 +210,13 @@ Suggested retention: daily backups for seven days, weekly for four weeks and
 monthly for three months, with at least one off-host copy. Schedule
 `backup.sh` with `launchd` or the host cron/CI you already operate; Apple
 Container has no built-in scheduler.
+
+Schedule the trash purge every day in the same way. Without it, deleted threads
+are never removed and keep using the storage quota:
+
+```bash
+container exec opng-app php tools/trash_purge.php
+```
 
 ## 6. Upgrade and rollback
 
@@ -241,7 +255,8 @@ Rollback:
 
 - Default publish is loopback only. For public access put Caddy/Nginx with TLS
   in front and set `OPNG_FORCE_HTTPS=1` plus `OPNG_PUBLIC_URL`.
-- Keep the image root filesystem read-only and the tmpfs mounts in place.
+- Keep the image root filesystem read-only and the tmpfs mounts in place. The
+  code belongs to root anyway, so `www-data` cannot change it.
 - The image runs as `www-data` (`USER` in the Containerfile); the entrypoint
   rejects root so the runtime stdout/stderr FIFOs stay writable. Supervisord,
   Nginx and PHP-FPM run unprivileged. The only root helper is the one-shot
@@ -263,38 +278,38 @@ CI builds `linux/arm64` and `linux/amd64` with Buildx and publishes the
 multi-architecture manifest to GHCR on tags:
 
 ```bash
-container image pull ghcr.io/OWNER/opng:1.4.0
+container image pull ghcr.io/OWNER/opng:1.5.0
 ```
 
 Every release also attaches two portable archives plus their checksums:
 
 | Asset | Format | Load with |
 | --- | --- | --- |
-| `opng-app-1.4.0-arm64.tar` | OCI archive (`linux/arm64`) | `container image load` |
-| `opng-app-1.4.0-amd64-docker.tar` | Docker archive (`linux/amd64`) | `docker load` |
+| `opng-app-1.5.0-arm64.tar` | OCI archive (`linux/arm64`) | `container image load` |
+| `opng-app-1.5.0-amd64-docker.tar` | Docker archive (`linux/amd64`) | `docker load` |
 | `SHA256SUMS-containers` | SHA-256 checksums | `sha256sum -c` |
 
 Apple Container on Apple silicon:
 
 ```bash
-curl -LO https://github.com/OWNER/opng/releases/download/v1.4.0/opng-app-1.4.0-arm64.tar
-curl -LO https://github.com/OWNER/opng/releases/download/v1.4.0/SHA256SUMS-containers
+curl -LO https://github.com/OWNER/opng/releases/download/v1.5.0/opng-app-1.5.0-arm64.tar
+curl -LO https://github.com/OWNER/opng/releases/download/v1.5.0/SHA256SUMS-containers
 grep arm64 SHA256SUMS-containers | shasum -a 256 -c -
-container image load --input opng-app-1.4.0-arm64.tar
+container image load --input opng-app-1.5.0-arm64.tar
 ```
 
 Docker on x86-64:
 
 ```bash
 grep amd64 SHA256SUMS-containers | sha256sum -c -
-docker load --input opng-app-1.4.0-amd64-docker.tar
-docker tag ghcr.io/OWNER/opng:1.4.0 opng-app:1.4.0
+docker load --input opng-app-1.5.0-amd64-docker.tar
+docker tag ghcr.io/OWNER/opng:1.5.0 opng-app:1.5.0
 ```
 
 You can also create an OCI archive locally from a published image:
 
 ```bash
-container image save ghcr.io/OWNER/opng:1.4.0 opng-app-1.4.0-arm64.tar
+container image save ghcr.io/OWNER/opng:1.5.0 opng-app-1.5.0-arm64.tar
 ```
 
 The container workflow produces BuildKit SBOM/provenance attestations for the
@@ -308,7 +323,8 @@ registry manifest; the portable archives are intended for offline installs.
 | Build plugin unavailable | The system plugin is loaded only after `container system start` |
 | App exits at boot with a tmpfs error | Keep the four `--tmpfs` flags; the rootfs is read-only |
 | `MariaDB did not become ready` | `container logs opng-db`; verify the password in `opng.env` matches the initialized volume |
-| Healthcheck 503 | `container logs opng-app`; usually the DB, schema version or storage quota |
+| Healthcheck 503 | `container logs opng-app`; usually the DB, the schema or a full disk |
+| `WARNING: the database lacks ...` at boot | The image is newer than the schema: recreate the container with `OPNG_AUTO_MIGRATE=1`, or run the migrations yourself |
 | Login loses the session | Remove `OPNG_FORCE_HTTPS` when serving plain loopback HTTP |
 | `container volume delete opng-db-data` warning | Never run it without a tested backup |
 | Restore asks for a password or client | The image includes `mariadb-client`; use the provided `restore.sh` |

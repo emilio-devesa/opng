@@ -1,118 +1,85 @@
 name: Container image
 
-# Builds the application image for Docker (linux/amd64) and Apple Container
-# (linux/arm64), pushes it to GHCR and attaches portable archives to the
-# matching GitHub Release.
+# Called by release.yml once every test has passed. Builds the application image
+# for Docker (linux/amd64) and Apple Container (linux/arm64), pushes the version
+# tag to GHCR and keeps the portable archives for the publish job.
 #
-# Tag pushes build and publish automatically. Use the manual trigger with an
-# existing tag (for example v1.4.0) to rebuild the image or to recover a
-# release whose container assets are missing.
+# Branches and pull requests build and run the same image, without publishing
+# rights, in the "deployment" job of ci-tests.yml.
 
 on:
-  push:
-    tags:
-      - 'v*'
-  pull_request:
-    paths:
-      - 'deploy/apple-container/**'
-      - 'src/**'
-      - 'database/**'
-      - 'tools/**'
-      - '.github/workflows/container.yml'
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: 'Existing tag to build (for example v1.4.0)'
-        required: true
-        default: 'v1.4.0'
-        type: string
+  workflow_call:
 
 permissions:
-  contents: write
+  contents: read
   packages: write
-
-concurrency:
-  group: container-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
-  cancel-in-progress: false
 
 jobs:
   image:
     name: Build Docker and Apple Container images
     runs-on: ubuntu-latest
-    env:
-      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+    timeout-minutes: 60
     steps:
       - name: Check out the release tag
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
         with:
           platforms: arm64
 
       - name: Set up Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
       - name: Compute the image version
         id: version
-        run: |
-          set -euo pipefail
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            # github.ref_name is `123/merge` on pull requests, which is not a
-            # valid image tag; the PR build never pushes or publishes.
-            echo "value=0.0.0-pr" >> "$GITHUB_OUTPUT"
-          else
-            echo "value=${TAG#v}" >> "$GITHUB_OUTPUT"
-          fi
+        run: echo "value=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
       - name: Log in to GHCR
-        if: github.event_name != 'pull_request'
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # The publish job of release.yml moves `latest`, and only forwards.
       - name: Extract image metadata
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         with:
           images: ghcr.io/${{ github.repository_owner }}/opng
-          tags: |
-            type=raw,value=${{ steps.version.outputs.value }}
-            type=raw,value=latest,enable=${{ github.event_name != 'pull_request' }}
+          flavor: latest=false
+          tags: type=raw,value=${{ steps.version.outputs.value }}
 
       - name: Build and push linux/amd64 and linux/arm64
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           file: deploy/apple-container/Containerfile
           platforms: linux/amd64,linux/arm64
-          push: ${{ github.event_name != 'pull_request' }}
+          push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          sbom: ${{ github.event_name != 'pull_request' }}
-          provenance: ${{ github.event_name != 'pull_request' }}
+          sbom: true
+          provenance: true
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Export portable archives
-        if: github.event_name != 'pull_request'
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+          IMAGE: ghcr.io/${{ github.repository_owner }}/opng:${{ steps.version.outputs.value }}
         run: |
           set -euo pipefail
-          version="${TAG#v}"
-          image="ghcr.io/${{ github.repository_owner }}/opng:${version}"
-          mkdir -p dist/container
+          mkdir -p dist
 
           # Apple Container loads OCI archives, so build the arm64 image again
           # from the same cache with an OCI output instead of `docker save`.
           docker buildx build \
             --platform linux/arm64 \
             --file deploy/apple-container/Containerfile \
-            --tag "$image" \
-            --output "type=oci,dest=dist/container/opng-app-${version}-arm64.tar" \
+            --tag "$IMAGE" \
+            --output "type=oci,dest=dist/opng-app-${VERSION}-arm64.tar" \
             --provenance=false --sbom=false \
             --cache-from type=gha \
             .
@@ -121,46 +88,36 @@ jobs:
           docker buildx build \
             --platform linux/amd64 \
             --file deploy/apple-container/Containerfile \
-            --tag "$image" \
-            --output "type=docker,dest=dist/container/opng-app-${version}-amd64-docker.tar" \
+            --tag "$IMAGE" \
+            --output "type=docker,dest=dist/opng-app-${VERSION}-amd64-docker.tar" \
             --provenance=false --sbom=false \
             --cache-from type=gha \
             .
 
-          tar -tf "dist/container/opng-app-${version}-arm64.tar" > /tmp/opng-oci-list.txt
+          tar -tf "dist/opng-app-${VERSION}-arm64.tar" > /tmp/opng-oci-list.txt
           grep -Eqx '(\./)?oci-layout' /tmp/opng-oci-list.txt
-          tar -tf "dist/container/opng-app-${version}-amd64-docker.tar" > /tmp/opng-docker-list.txt
+          tar -tf "dist/opng-app-${VERSION}-amd64-docker.tar" > /tmp/opng-docker-list.txt
           grep -qx 'manifest.json' /tmp/opng-docker-list.txt
 
           (
-            cd dist/container
+            cd dist
             sha256sum opng-app-*.tar > SHA256SUMS-containers
             cat SHA256SUMS-containers
           )
 
-      - name: Record the image digests
-        if: github.event_name != 'pull_request'
-        run: |
-          set -euo pipefail
-          version="${TAG#v}"
-          image="ghcr.io/${{ github.repository_owner }}/opng:${version}"
           {
-            echo "### Container images for ${TAG}"
+            echo "### Container images for ${GITHUB_REF_NAME}"
             echo
             echo '```'
-            docker buildx imagetools inspect "$image" || true
+            docker buildx imagetools inspect "$IMAGE"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Attach the portable archives to the GitHub Release
-        if: github.event_name != 'pull_request'
-        uses: softprops/action-gh-release@v2
+      - name: Keep the archives for the publish job
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          tag_name: ${{ env.TAG }}
-          files: |
-            dist/container/opng-app-*-arm64.tar
-            dist/container/opng-app-*-amd64-docker.tar
-            dist/container/SHA256SUMS-containers
-          fail_on_unmatched_files: true
-          overwrite_files: true
-          generate_release_notes: false
+          name: release-container
+          path: |
+            dist/opng-app-*.tar
+            dist/SHA256SUMS-containers
+          if-no-files-found: error
