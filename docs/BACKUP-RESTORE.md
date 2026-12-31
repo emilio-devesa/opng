@@ -22,6 +22,11 @@ format. The dump is taken from a consistent read-only snapshot and honours
 `OPNG_BACKUP_MAX_SECONDS` (default 300) and `OPNG_BACKUP_MAX_BYTES`
 (default 512 MiB); it aborts rather than write a truncated file.
 
+Text can take up to twice its size in the dump, so the default limits stop
+working long before the 10 GiB storage quota is full. The doctor and the
+dashboard warn from 70% of `OPNG_BACKUP_MAX_BYTES`: raise both limits, or
+switch to a [native dump](#very-large-databases).
+
 Rows are written as bounded multi-row `INSERT` statements (`OPNG_BACKUP_BATCH_ROWS
 = 200`, `OPNG_BACKUP_BATCH_BYTES = 1 MiB`). This keeps the file smaller and the
 restore faster without one statement per row, and the batch is flushed when
@@ -103,7 +108,7 @@ a backup.
 `OPNG_BACKUP_TARGET`:
 
 ```bash
-# Mounted directory, optionally encrypted at rest.
+# Mounted directory. OPNG_BACKUP_KEY is optional and encrypts both targets.
 OPNG_BACKUP_TARGET=local \
 OPNG_BACKUP_DIR=/mnt/offsite/opng \
 OPNG_BACKUP_KEY="$(base64 < /run/secrets/opng-backup-key)" \
@@ -118,11 +123,12 @@ OPNG_BACKUP_S3_REGION=us-east-1 \
 OPNG_BACKUP_S3_ACCESS_KEY=... \
 OPNG_BACKUP_S3_SECRET_KEY=... \
 OPNG_BACKUP_S3_PREFIX=opng \
+OPNG_BACKUP_KEY="$(base64 < /run/secrets/opng-backup-key)" \
 php tools/backup_external.php
 ```
 
-The command writes `opng-YYYYMMDD-HHMMSS-xxxxxxxx.sql` (or `.enc` for an
-encrypted local backup) plus a `.sha256` sidecar, applies the retention window
+The command writes or uploads `opng-YYYYMMDD-HHMMSS-xxxxxxxx.sql` (or `.enc`
+with `OPNG_BACKUP_KEY`) plus a `.sha256` sidecar with the checksum of the SQL,
 and logs a structured `external_backup_completed` event. Dumps, encryption and
 S3 uploads are processed as streams, so memory use stays bounded instead of
 growing with the dump size. New encrypted files use the chunked `OPNGBK2`
@@ -131,8 +137,10 @@ index. `OPNGBK1` files written by earlier releases remain readable. Local retent
 only regular files matching that exact naming format and their regular checksum
 sidecars; temporary files and symbolic links are skipped. Use a directory
 dedicated to OPNG backups and writable only by the backup account. S3 uploads use
-native SigV4 signing and no SDK; objects are uploaded as-is, so use a private
-bucket with bucket-side encryption. The admin page (`admin/external_backup.php`)
+native SigV4 signing and no SDK. Without `OPNG_BACKUP_KEY` the provider can read
+every paste. OPNG never deletes objects from the bucket: set a lifecycle rule
+there. To restore an S3 copy, download both files and follow the steps for a
+local one. The admin page (`admin/external_backup.php`)
 shows the configuration and local files, and can run or verify a backup after
 password + MFA reauthentication. The automatic verifier requires the original
 `.sha256` sidecar, decrypts and splits the dump as a stream, and checks the

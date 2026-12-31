@@ -184,8 +184,9 @@ cookies are marked `Secure`, and keep HSTS enabled only on HTTPS responses.
 # Daily backup with its checksum, keeping seven days.
 15 2 * * * cd /home/USER/opng && OPNG_BACKUP_TARGET=local OPNG_BACKUP_DIR=/home/USER/backups OPNG_BACKUP_RETENTION_DAYS=7 php tools/backup_external.php
 
-# Daily trash purge (uses OPNG_TRASH_RETENTION_DAYS, default 7). Without it,
-# deleted threads are never removed and keep using the storage quota.
+# Daily purge of the trash (OPNG_TRASH_RETENTION_DAYS, default 7) and, if you
+# set OPNG_EXPIRED_RETENTION_DAYS, of expired pastes. Without it, deleted
+# threads are never removed and keep using the storage quota.
 45 2 * * * cd /home/USER/opng && php tools/trash_purge.php
 
 # Weekly audit-log pruning (uses OPNG_AUDIT_RETENTION_DAYS, default 90).
@@ -252,6 +253,10 @@ curl -fsS -H "Authorization: Bearer ${OPNG_HEALTHZ_DETAIL_TOKEN}" \
 The comparison uses `hash_equals()`. Never put the token in a URL, a
 client-side bundle or a public issue. Without the matching token the response
 stays `{"status":"ok"}`, and the container healthcheck does not need it.
+
+When the text uses 90% of the storage quota or more, the response adds
+`"storage":"low"` and the status is still `200`: the site works, but guests
+cannot publish. Alert on that field to act in time.
 
 ## Troubleshooting
 

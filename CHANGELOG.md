@@ -31,6 +31,17 @@
 
 ### Data, expiry and backups
 - **ROB-31:** every date is stored and compared in UTC, whatever the time zone of the server, and shown in the time zone of each visitor. API tokens expire at the exact time, the trash keeps threads for the whole retention period, and SQL backups declare their time zone. `docs/UPGRADING.md` explains how to convert dates that earlier versions stored in local time.
+- **ROB-27:** deleting an account with its pastes keeps the replies of other people as threads of their own. Migration `0012_orphan_threads` repairs the ones that earlier versions left without a thread, which their authors could not delete.
+- **ROB-40:** `tools/link_legacy_replies.php` gives a linked reply the visibility, expiry and password of its thread, and the dry run shows them.
+- **SEC-40:** `OPNG_EXPIRED_RETENTION_DAYS` makes the daily purge delete expired pastes. It is off by default, and the form says whether expired text is deleted or only hidden.
+- **SEC-41:** copies in S3-compatible storage are encrypted with `OPNG_BACKUP_KEY` like local ones, and their checksum is uploaded next to them. The doctor warns when the provider could read them.
+- **ROB-29:** the doctor and the dashboard warn when the text approaches the size limit of SQL backups. Copies started from the panel have the same time limit as the rest.
+- **ROB-30:** guests stop publishing at 90% of the storage quota, so they cannot use up the space of registered users. A full quota no longer makes the health check fail: it answers `"storage":"low"`.
+- **ROB-33:** the dashboard works when the stored totals are wrong, says so, and computes its figures from one snapshot.
+- **ROB-36:** two installers or migrations at the same time wait for each other.
+- **SEC-44:** `tools/seed.php` asks for confirmation, stops if the database has accounts that it did not create, and gives the sample accounts a random password.
+- **SEC-49:** the log no longer keeps the text of the mail server's rejections, which often repeats the address. Recipients are identified with the `OPNG_HASH_KEY` hash.
+- **SEC-50:** the SMTP user and password are never sent without encryption, except to the same machine. `OPNG_MAIL_SMTP_VERIFY_PEER`, which had no effect, is gone: certificates are always verified.
 
 ### Deployment
 - **OPS-07:** the container image starts under Docker with the documented `--read-only` and `--tmpfs` options. The unprivileged user could not write to the temporary file systems there, so the container stopped at once. Apple Container was not affected.

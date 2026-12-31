@@ -108,8 +108,10 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
   shows rate-limit outcomes and quota usage. Application logs are single-line
   JSON with a request ID; the same ID is returned in `X-Request-ID`.
 - Set `OPNG_MAIL_TRANSPORT` to `smtp`, `sendmail` or `log` before enabling
-  account recovery. SMTP uses STARTTLS/implicit TLS and optional AUTH; verify
-  certificates in production (`OPNG_MAIL_SMTP_VERIFY_PEER=1`). The `log`
+  account recovery. SMTP uses STARTTLS/implicit TLS, always verifies the
+  certificate, and refuses to send a user and password unencrypted to another
+  machine. The log keeps the codes of a rejected delivery and a keyed hash of
+  the recipient, never the address. The `log`
   transport writes message bodies to the application log and is for development
   only. Set `OPNG_PUBLIC_URL` to the canonical URL; it is required for recovery
   mail and is the only source for reset links, which are never built from the
@@ -135,6 +137,10 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
   inherit the parent's visibility, absolute expiry and protection hash; editing a
   thread root propagates those fields to the whole thread. Protection passwords
   use Argon2id when available and are never stored in clear.
+- Expiry hides a paste; it does not delete it. Administrators, SQL backups and
+  the storage quota still include the text. Set `OPNG_EXPIRED_RETENTION_DAYS`
+  to make the scheduled purge delete it; the form tells authors which of the two
+  applies. Older backups keep their copy either way.
 - Only the root owner or an administrator may move a thread to the trash,
   including when the selected entry is a reply. Authors can restore the threads
   that they removed; the ones that an administrator removed are listed in their
@@ -184,10 +190,11 @@ deployments should upgrade using [UPGRADING.md](UPGRADING.md).
 - The restore tool refuses dumps with `CREATE DATABASE`/`USE` unless explicitly
   allowed, verifies checksums and requires interactive confirmation.
 - `tools/backup_external.php` writes to `OPNG_BACKUP_DIR` or uploads to an
-  S3-compatible endpoint with native SigV4 signing. Local files can be encrypted
-  with AES-256-GCM under `OPNG_BACKUP_KEY`; S3 objects are uploaded as-is, so use
-  a private bucket and bucket-side encryption. Every backup has a SHA-256
-  checksum and retention is controlled by `OPNG_BACKUP_RETENTION_DAYS`. Restore
+  S3-compatible endpoint with native SigV4 signing. `OPNG_BACKUP_KEY` encrypts
+  both with AES-256-GCM before they leave the server; without it the storage
+  provider can read every paste, and the doctor warns. Every backup has a
+  SHA-256 checksum of its SQL. `OPNG_BACKUP_RETENTION_DAYS` only applies to
+  local copies: set a lifecycle rule in the bucket. Restore
   verification compares restored table names and row counts against the dump's
   snapshot inventory on a separate disposable instance. Grant verification
   privileges there, never on the production server (see `BACKUP-RESTORE.md`).

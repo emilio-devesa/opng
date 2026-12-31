@@ -17,7 +17,8 @@ sha256sum /secure/backups/opng-before-upgrade.sql > /secure/backups/opng-before-
 ```
 
 Confirm the dump is non-empty and copy it off the host. The dump contains
-password hashes and reset tokens; protect it like the database.
+password hashes, encrypted MFA secrets and every paste; protect it like the
+database.
 
 ## 2. Put the site in maintenance mode (recommended)
 
@@ -204,6 +205,9 @@ Configure the Phase 13 services before enabling them:
   maintenance mode: allow about as long as an `OPTIMIZE TABLE`, and free disk
   space for another copy of the table. Threads already in the trash take their
   author from the audit log.
+- `0012_orphan_threads` turns the replies whose thread no longer exists into
+  threads of their own. They were left behind when an account was deleted with
+  its pastes.
 - **Every administrator needs a second factor.** Those who have none set it up
   the next time they sign in, so set `OPNG_MFA_KEY` first (see
   [Configure the application](INSTALL-CLASSIC.md#3-configure-the-application)).
@@ -244,6 +248,17 @@ Configure the Phase 13 services before enabling them:
 
   Do not convert `entries.expires_at` or `api_tokens.expires_at`, which were
   already UTC, nor `users.created_at`, which the server converts by itself.
+- Expired pastes are hidden but stay in the database, as before. Set
+  `OPNG_EXPIRED_RETENTION_DAYS` (0 to 3650) to make `tools/trash_purge.php`
+  delete them that many days after they expire.
+- With `OPNG_BACKUP_KEY` set, copies in S3-compatible storage are now encrypted
+  and end in `.enc`. Keep that key: without it they cannot be restored. OPNG
+  does not delete old copies from the bucket, so set a lifecycle rule there.
+- Guests cannot publish once the text uses 90% of `OPNG_STORAGE_QUOTA_BYTES`.
+  From that point `/healthz.php` answers `{"status":"ok","storage":"low"}`
+  instead of an error, so adjust any monitor that compares the whole body.
+- Outgoing mail fails when `OPNG_MAIL_SMTP_ENCRYPTION=none` is combined with a
+  user and password for a server on another machine. Use `tls` or `ssl`.
 - Copy the web server profile of `deploy/` that you use. Security headers are no
   longer sent twice, the Apache virtual host blocks internal files by itself,
   and hidden-file rules allow `/.well-known/` for certificate renewal.

@@ -36,7 +36,7 @@ an edit, an admin deletion or an account-role change.
 | `src/admin/drop_id.php` | global counter → entry owner (if any) → entry `FOR UPDATE` → soft-delete the whole thread |
 | `src/admin/user_action.php` | global counter → target user → administrator rows (`ORDER BY id`) → entries |
 | `src/admin/empty.php` | global counter → every `users` counter → entries (batched delete) |
-| `src/includes/trash.php` purge | per thread: global counter → affected users (`ORDER BY id`) → trashed entries |
+| `src/includes/trash.php` purge | per thread: global counter → affected users (`ORDER BY id`) → trashed or expired entries |
 
 Rules for new code:
 
@@ -75,7 +75,12 @@ run from cron or monitoring.
 
 The admin dashboard reads the same counters for the totals. It only falls back
 to `COUNT(*)`/`SUM()` when the global counter row is missing, which keeps a
-recovery path without paying the aggregate on every refresh (PERF-17).
+recovery path without paying the aggregate on every refresh (PERF-17). All its
+queries share one read-only snapshot, and it warns when the stored total differs
+from the entries that it counted (ROB-33).
+
+Guests are rejected at `OPNG_GUEST_QUOTA_PERCENT` (90%) of the global quota, so
+anonymous writes cannot use up the space of registered users (ROB-30).
 `tools/metrics_refresh.php` can warm the dashboard cache from cron.
 
 The before/after measurements for these paths (and the i18n and listing
@@ -113,6 +118,13 @@ database.
   id LIMIT 1000`) inside one transaction while holding the global counter. The
   transaction stays atomic, but no single statement processes the whole table.
 
+## Deleting an account with its pastes
+
+Every row of a thread needs its root: moderation, the trash and the purge all
+work on `root_id`. `thread_split_from_account()` therefore runs before the
+pastes of an account are deleted, and gives the surviving branches a root of
+their own (ROB-27). Any new path that deletes part of a thread must do the same.
+
 ## Audit retention
 
 `audit_log_prune()` removes at most one bounded batch (1,000 rows by default)
@@ -141,7 +153,10 @@ rely on `idx_audit_created (created_at, id)`.
   password-reset lookup; `0011_trash_actor_and_totp_step` adds
   `entries.deleted_by` (backfilled from the audit log) and `users.mfa_last_step`,
   and drops the redundant `idx_entries_date`. All of them check
-  `information_schema` first and are safe to replay.
+  `information_schema` first and are safe to replay. `0012_orphan_threads`
+  repairs replies without a root in one repeatable `UPDATE`.
+- `schema_lock()` serializes installers and migrations on the same database with
+  `GET_LOCK()`; the server releases it when the connection ends (ROB-36).
 - `DELIMITER` is a native-client command, not SQL. Do not put stored routines
   with embedded semicolons in a migration file; apply those with `mysql` or
   `mariadb` and document the manual step.
@@ -200,7 +215,8 @@ audit log hashes the exact `client_ip()`.
   restore, an immediate administrator purge that refuses live rows, and a
   scheduled purge that removes one thread per transaction, releases the
   global/account counters only after the rows are deleted and resumes a large
-  backlog across bounded runs. Counters stay charged while a thread is in the
+  backlog across bounded runs. With `OPNG_EXPIRED_RETENTION_DAYS` the same purge
+  removes threads in which every entry expired that long ago. Counters stay charged while a thread is in the
   trash. `entries.deleted_by` records who removed the thread: authors restore
   only their own removals. It is not a foreign key, so deleting a moderator's
   account does not hand the thread back to its author.
@@ -226,8 +242,9 @@ audit log hashes the exact `client_ip()`.
   panel.
 - **External backups** (`includes/external_backup.php`,
   `admin/external_backup*.php`, `tools/backup_external.php`): local or
-  S3-compatible targets, SHA-256 checksums, retention, optional local
-  AES-256-GCM encryption and disposable-schema restore verification. Dumps,
+  S3-compatible targets, SHA-256 checksums, local retention, optional
+  AES-256-GCM encryption and disposable-schema restore verification. A bucket
+  receives the same two files as a directory. Dumps,
   encryption, uploads and verification are streamed; encrypted files use the
   chunked `OPNGBK2` format and `OPNGBK1` remains readable.
 
