@@ -159,4 +159,5 @@ INSERT IGNORE INTO schema_migrations (version) VALUES
     ('0008_entry_retention'),
     ('0009_api_tokens'),
     ('0010_users_reset_token_index'),
-    ('0011_trash_actor_and_totp_step');
+    ('0011_trash_actor_and_totp_step'),
+    ('0012_orphan_threads');

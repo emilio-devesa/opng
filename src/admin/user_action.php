@@ -7,6 +7,7 @@ require_once('../includes/reauth.php');
 require_once('../includes/admin_metrics.php');
 require_once('../includes/audit_log.php');
 require_once('../includes/user_quota.php');
+require_once('../includes/thread.php');
 
 function redirect_admin(string $message): never
 {
@@ -136,6 +137,8 @@ try {
             $stmt->close();
             $stmt = null;
         } else {
+            thread_split_from_account($db, $target_user_id);
+
             // The locked target row carries the account byte counter, so this
             // path no longer runs SUM(OCTET_LENGTH(text)) before the delete
             // (PERF-10). The DELETE reports how many entry counters to release.

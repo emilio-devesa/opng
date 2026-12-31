@@ -100,6 +100,45 @@ function thread_position(?array $parent, string $new_id): array
 }
 
 /**
+ * Give the replies of other people a thread of their own before the pastes of
+ * an account are deleted: the first reply of each branch becomes its root.
+ * Without a root nobody could delete the branch, and the trash and its purge
+ * would ignore it (ROB-27). The caller holds the global counter lock.
+ */
+function thread_split_from_account(mysqli $db, int $user_id): void
+{
+    $stmt = $db->prepare(
+        'UPDATE entries
+         JOIN (
+             WITH RECURSIVE branch (id, root_id, depth) AS (
+                 SELECT reply.id, reply.id, 0
+                 FROM entries root
+                 JOIN entries reply ON reply.root_id = root.id
+                 LEFT JOIN entries parent ON parent.id = reply.parent_id
+                 WHERE root.user_id = ?
+                   AND (reply.user_id IS NULL OR reply.user_id <> ?)
+                   AND (parent.id IS NULL OR parent.user_id = ?)
+                 UNION ALL
+                 SELECT child.id, branch.root_id, branch.depth + 1
+                 FROM branch
+                 JOIN entries child ON child.parent_id = branch.id
+                 WHERE child.user_id IS NULL OR child.user_id <> ?
+             )
+             SELECT id, root_id, depth FROM branch
+         ) AS moved ON moved.id = entries.id
+         SET entries.root_id = moved.root_id, entries.depth = moved.depth'
+    );
+    if (!$stmt) {
+        throw new RuntimeException('Thread split query could not be prepared.');
+    }
+    $stmt->bind_param('iiii', $user_id, $user_id, $user_id, $user_id);
+    if (!$stmt->execute()) {
+        throw new RuntimeException('The replies of other people could not be kept.');
+    }
+    $stmt->close();
+}
+
+/**
  * Build the production history query.
  *
  * The previous `(root_id = ? OR id = ?)` form made MySQL choose index_merge

@@ -116,7 +116,7 @@ php tools/install.php
 The target database must already exist; the installer deliberately does not
 create or drop databases. It prints the applied migration versions and ends
 with the latest recorded migration version (currently
-`0011_trash_actor_and_totp_step`). If the host runs MySQL 8.4 or newer
+`0012_orphan_threads`). If the host runs MySQL 8.4 or newer
 and the legacy table names differ only by case, resolve them before running
 the installer; it aborts rather than deleting ambiguous data.
 

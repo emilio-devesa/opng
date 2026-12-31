@@ -385,24 +385,63 @@ try {
         '2024-03-01 10:05:00'
     );
 
-    // Same SQL as user_action.php delete_entries: deleting the author's rows
-    // must detach other users' replies without deleting them.
+    // The branches below the reply: its own child, the author's child with a
+    // guest reply under it, and a thread of somebody else where the author wrote.
+    foreach ([
+        ['thread-owner-reply', 'kept-child', null],
+        ['thread-owner-reply', 'lost-child', $author_id],
+        ['lost-child', 'kept-under-lost', null],
+        ['kept-under-lost', 'kept-deep', $second_id],
+        [null, 'other-root', $second_id],
+        ['other-root', 'lost-reply', $author_id],
+        ['lost-reply', 'other-nested', null],
+    ] as [$parent_id, $id, $writer]) {
+        $parent = $parent_id === null ? null : thread_parent_for_reply($db, $parent_id);
+        thread_integration_insert($db, $id, $parent, $writer, 'Branch', '2024-03-01 11:00:00');
+    }
+    $positions = static function () use ($db): array {
+        $rows = $db->query('SELECT id, parent_id, root_id, depth FROM entries ORDER BY id')->fetch_all(MYSQLI_ASSOC);
+        return array_map(
+            static fn (array $row): array => [$row['parent_id'], $row['root_id'], (int) $row['depth']],
+            array_column($rows, null, 'id')
+        );
+    };
+    // Replies of other people survive, each branch as a thread of its own, and
+    // the threads of other accounts keep their shape (ROB-27).
+    $expected = [
+        'kept-child' => ['thread-owner-reply', 'thread-owner-reply', 1],
+        'kept-deep' => ['kept-under-lost', 'kept-under-lost', 1],
+        'kept-under-lost' => [null, 'kept-under-lost', 0],
+        'other-nested' => [null, 'other-root', 2],
+        'other-root' => [null, 'other-root', 0],
+        'thread-owner-reply' => [null, 'thread-owner-reply', 0],
+    ];
+
+    // What versions before 1.5 left behind, repaired by migration 0012.
+    $db->begin_transaction();
+    $db->query("DELETE FROM entries WHERE user_id = {$author_id}");
+    $repair = (string) file_get_contents(__DIR__ . '/../database/migrations/0012_orphan_threads.sql');
+    foreach (['repairs the threads that lost their root', 'can run again'] as $claim) {
+        foreach (schema_split_sql($repair) as $statement) {
+            $db->query($statement);
+        }
+        if ($positions() !== $expected) {
+            thread_integration_fail('the migration ' . $claim . ': ' . json_encode($positions()));
+        }
+        thread_integration_pass('the migration ' . $claim);
+    }
+    $db->rollback();
+
+    // Same steps as user_action.php delete_entries.
+    thread_split_from_account($db, $author_id);
     $stmt = $db->prepare('DELETE FROM entries WHERE user_id = ?');
     $stmt->bind_param('i', $author_id);
     $stmt->execute();
     $stmt->close();
-    $kept = $db->query(
-        "SELECT parent_id, root_id, user_id FROM entries WHERE id = 'thread-owner-reply'"
-    )->fetch_assoc();
-    if (
-        $kept === null
-        || $kept['parent_id'] !== null
-        || $kept['root_id'] !== $owner_root
-        || (int) $kept['user_id'] !== $second_id
-    ) {
-        thread_integration_fail('delete_entries did not preserve another user\'s reply');
+    if ($positions() !== $expected) {
+        thread_integration_fail('deleting an account broke the threads of other people: ' . json_encode($positions()));
     }
-    thread_integration_pass('admin delete_entries preserves replies owned by other users');
+    thread_integration_pass('deleting an account keeps the replies of other people as threads of their own');
 
     // Same SQL as user_action.php preserve: relations survive anonymisation.
     $stmt = $db->prepare("UPDATE entries SET user_id = NULL, author_label = 'Guest' WHERE user_id = ?");
@@ -415,7 +454,7 @@ try {
     if (
         $preserved === null
         || $preserved['parent_id'] !== null
-        || $preserved['root_id'] !== $owner_root
+        || $preserved['root_id'] !== 'thread-owner-reply'
         || $preserved['user_id'] !== null
         || $preserved['author_label'] !== 'Guest'
     ) {

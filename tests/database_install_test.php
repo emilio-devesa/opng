@@ -57,6 +57,7 @@ foreach ([
     '0009_api_tokens',
     '0010_users_reset_token_index',
     '0011_trash_actor_and_totp_step',
+    '0012_orphan_threads',
 ] as $expected_migration) {
     if (!in_array($expected_migration, $migration_versions, true)) {
         throw new RuntimeException("The installer did not record migration {$expected_migration}.");

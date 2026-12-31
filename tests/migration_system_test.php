@@ -71,6 +71,11 @@ expect_migration(
     'the trash actor and TOTP step migration is present and recognized',
     $failures
 );
+expect_migration(
+    array_key_exists('0012_orphan_threads', $migrations),
+    'the orphan thread migration is present and recognized',
+    $failures
+);
 $mfa_migration = file_get_contents($migrations['0007_admin_mfa'] ?? '');
 expect_migration(
     is_string($mfa_migration)
