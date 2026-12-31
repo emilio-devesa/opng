@@ -15,6 +15,7 @@ declare(strict_types=1);
 // OPNG_EXPIRED_RETENTION_DAYS is set.
 
 require_once __DIR__ . '/entry_access.php';
+require_once __DIR__ . '/pagination_cursor.php';
 require_once __DIR__ . '/user_quota.php';
 require_once __DIR__ . '/logging.php';
 require_once __DIR__ . '/instrumentation.php';
@@ -187,14 +188,25 @@ function trash_thread_for_restore(mysqli $db, string $entryId): ?array
 }
 
 /**
- * List trashed thread roots, optionally restricted to one owner.
+ * Page of trashed thread roots that the request asks for with ?cursor=, most
+ * recent first and optionally restricted to one owner (UX-22).
  *
- * @return list<array{id: string, user_id: int|null, topic: string, deleted_at: string, deleted_by: int|null, date: string, entries: int, username: string}>
+ * @return array{
+ *   threads: list<array{id: string, user_id: int|null, topic: string, deleted_at: string, deleted_by: int|null, entries: int, username: string}>,
+ *   next: string|null
+ * } `next` is the cursor of the following page
  */
-function trash_list_threads(mysqli $db, ?int $ownerId = null, int $limit = 100): array
+function trash_list_threads(mysqli $db, ?int $ownerId = null, int $limit = 50): array
 {
-    $limit = max(1, min($limit, 500));
-    $sql = 'SELECT root.id, root.user_id, root.topic, root.deleted_at, root.deleted_by, root.date,
+    $cursor = null;
+    if (array_key_exists('cursor', $_GET)) {
+        $cursor = decode_entry_cursor(http_string_parameter($_GET, 'cursor', 2048, false));
+        if ($cursor === null) {
+            opng_error_redirect('error_invalid_cursor', '../error.php');
+        }
+    }
+    $params = [];
+    $sql = 'SELECT root.id, root.user_id, root.topic, root.deleted_at, root.deleted_by,
                    COALESCE(users.username, \'\') AS username,
                    (SELECT COUNT(*) FROM entries child WHERE child.id = root.id OR child.root_id = root.id) AS entries
             FROM entries root
@@ -203,20 +215,18 @@ function trash_list_threads(mysqli $db, ?int $ownerId = null, int $limit = 100):
               AND (root.root_id = root.id OR root.root_id IS NULL)';
     if ($ownerId !== null) {
         $sql .= ' AND root.user_id = ?';
+        $params[] = $ownerId;
     }
-    $sql .= ' ORDER BY root.deleted_at DESC, root.id DESC LIMIT ' . $limit;
+    if ($cursor !== null) {
+        $older = admin_keyset_condition('root.deleted_at', 'root.id', $cursor, 'older');
+        $sql .= ' AND ' . $older['sql'];
+        array_push($params, ...$older['params']);
+    }
+    // One extra row tells whether there is another page.
+    $sql .= ' ORDER BY root.deleted_at DESC, root.id DESC LIMIT ' . ($limit + 1);
 
     $stmt = $db->prepare($sql);
-    if (!$stmt) {
-        return [];
-    }
-    if ($ownerId !== null) {
-        $stmt->bind_param('i', $ownerId);
-    }
-    if (!$stmt->execute()) {
-        $stmt->close();
-        return [];
-    }
+    $stmt->execute($params);
     $result = $stmt->get_result();
     $threads = [];
     while ($row = $result->fetch_assoc()) {
@@ -226,7 +236,6 @@ function trash_list_threads(mysqli $db, ?int $ownerId = null, int $limit = 100):
             'topic' => (string) ($row['topic'] ?? ''),
             'deleted_at' => (string) ($row['deleted_at'] ?? ''),
             'deleted_by' => $row['deleted_by'] !== null ? (int) $row['deleted_by'] : null,
-            'date' => (string) ($row['date'] ?? ''),
             'entries' => (int) ($row['entries'] ?? 0),
             'username' => (string) ($row['username'] ?? ''),
         ];
@@ -234,7 +243,14 @@ function trash_list_threads(mysqli $db, ?int $ownerId = null, int $limit = 100):
     $result->free();
     $stmt->close();
 
-    return $threads;
+    $next = null;
+    if (count($threads) > $limit) {
+        array_pop($threads);
+        $last = $threads[$limit - 1];
+        $next = encode_entry_cursor(['id' => $last['id'], 'date' => $last['deleted_at']]);
+    }
+
+    return ['threads' => $threads, 'next' => $next];
 }
 
 /**

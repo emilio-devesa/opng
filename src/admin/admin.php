@@ -9,6 +9,7 @@ require("../includes/pagination_cursor.php");
 require("../includes/admin_metrics.php");
 require("../includes/user_quota.php");
 require_once("../includes/sql_backup.php");
+require_once("../includes/audit_log.php");
 $asset_version = opng_asset_version();
 
 $db = database_connect();
@@ -20,6 +21,7 @@ $session_user_id = require_admin($db, 'admin.php');
 
 $csrf_token = csrf_token();
 $entry_results = [];
+$entry_search = null;
 $user_results = [];
 $entry_search_submitted = isset($_GET['search_entries']);
 $user_search_submitted = isset($_GET['search_users']);
@@ -116,12 +118,12 @@ if ($entry_search_submitted && $entry_search_error === '') {
     $filters = [];
     $params = [];
     if ($entry_topic !== '') {
-        $topic_expression = topic_search_expression($entry_topic);
-        if ($topic_expression === null) {
+        $entry_search = topic_search_filter($db, $entry_topic);
+        if ($entry_search === null) {
             $entry_search_error = 'admin_search_invalid';
         } else {
-            $filters[] = 'MATCH(entries.topic) AGAINST (? IN BOOLEAN MODE)';
-            $params[] = $topic_expression;
+            $filters[] = $entry_search['sql'];
+            array_push($params, ...$entry_search['params']);
         }
     }
     if ($entry_author !== '') {
@@ -129,7 +131,7 @@ if ($entry_search_submitted && $entry_search_error === '') {
         // anonymous pastes are matched explicitly when the admin types
         // "guest".
         $filters[] = "(users.username LIKE ? OR (entries.user_id IS NULL AND ? = 'guest'))";
-        $params[] = $entry_author . '%';
+        $params[] = db_like_prefix($entry_author);
         $params[] = strtolower($entry_author);
     }
     if ($entry_date !== '') {
@@ -190,7 +192,7 @@ if ($entry_search_submitted && $entry_search_error === '') {
                 $entry_results = array_reverse($entry_results);
             }
             $entry_has_older = $entry_results !== [] && ($entry_is_newer || $entry_has_more);
-            $entry_has_newer = $entry_results !== [] && (!$entry_is_newer || $entry_has_more);
+            $entry_has_newer = $entry_results !== [] && ($entry_is_newer ? $entry_has_more : $entry_cursor !== null);
             if ($entry_results === [] && $entry_cursor !== null) {
                 $entry_has_older = $entry_is_newer;
                 $entry_has_newer = !$entry_is_newer;
@@ -212,7 +214,7 @@ if ($user_search_submitted && $user_search_error === '') {
         // Prefix search uses the unique username/email indexes. Substring
         // search (%term%) would force a full scan of every account.
         $filters[] = '(users.username LIKE ? OR users.email LIKE ?)';
-        $search_pattern = $user_query . '%';
+        $search_pattern = db_like_prefix($user_query);
         $params[] = $search_pattern;
         $params[] = $search_pattern;
     }
@@ -270,7 +272,7 @@ if ($user_search_submitted && $user_search_error === '') {
                 $user_results = array_reverse($user_results);
             }
             $user_has_older = $user_results !== [] && ($user_is_newer || $user_has_more);
-            $user_has_newer = $user_results !== [] && (!$user_is_newer || $user_has_more);
+            $user_has_newer = $user_results !== [] && ($user_is_newer ? $user_has_more : $user_cursor !== null);
             if ($user_results === [] && $user_cursor !== null) {
                 $user_has_older = $user_is_newer;
                 $user_has_newer = !$user_is_newer;
@@ -581,6 +583,11 @@ require(__DIR__ . "/../includes/layout_header.php");
         <?php if ($entry_search_error !== ''): ?>
             <p class="admin-search-error" role="alert" data-i18n="<?php echo htmlspecialchars($entry_search_error, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($search_error_text($entry_search_error), ENT_QUOTES, 'UTF-8'); ?></p>
         <?php elseif ($entry_search_submitted): ?>
+            <?php
+            if ($entry_search !== null) {
+                topic_search_notice_render($entry_search, $entry_topic);
+            }
+            ?>
             <?php if ($entry_results === []): ?>
                 <p data-i18n="admin_no_entries">No entries found.</p>
             <?php else: ?>
@@ -590,15 +597,15 @@ require(__DIR__ . "/../includes/layout_header.php");
                             <th scope="col" data-i18n="topic">Topic</th>
                             <th scope="col" data-i18n="author">Author</th>
                             <th scope="col" data-i18n="date">Date</th>
-                            <th scope="col"><span class="visually-hidden" data-i18n="admin_select">Select</span></th>
+                            <th scope="col"><span class="visually-hidden" data-i18n="drop_entry">Drop Entry</span></th>
                         </tr></thead>
                         <tbody>
                         <?php foreach ($entry_results as $entry): ?>
                             <tr>
-                                <td><?php echo htmlspecialchars((string) ($entry['topic'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></td>
-                                <td><?php echo htmlspecialchars((string) ($entry['author'] ?? 'Guest'), ENT_QUOTES, 'UTF-8'); ?></td>
-                                <td><?php echo htmlspecialchars((string) ($entry['date'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></td>
-                                <td><button type="button" class="admin-select-result" data-select-entry="<?php echo htmlspecialchars((string) $entry['id'], ENT_QUOTES, 'UTF-8'); ?>" data-i18n="admin_select">Select</button></td>
+                                <td><a href="../view.php?id=<?php echo urlencode((string) $entry['id']); ?>"><?php echo htmlspecialchars((string) $entry['topic'], ENT_QUOTES, 'UTF-8'); ?></a></td>
+                                <td><?php echo htmlspecialchars((string) $entry['author'], ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php echo opng_datetime_html((string) $entry['date']); ?></td>
+                                <td><button type="button" class="admin-select-result danger" data-select-entry="<?php echo htmlspecialchars((string) $entry['id'], ENT_QUOTES, 'UTF-8'); ?>" aria-haspopup="dialog" aria-controls="admin-entry-delete-dialog" data-i18n="drop_entry">Drop Entry</button></td>
                             </tr>
                         <?php endforeach; ?>
                         </tbody>
@@ -668,6 +675,7 @@ require(__DIR__ . "/../includes/layout_header.php");
                 <div class="table-scroll">
                     <table>
                         <thead><tr>
+                            <th scope="col" data-i18n="id">ID</th>
                             <th scope="col" data-i18n="username">Username</th>
                             <th scope="col" data-i18n="email">Email</th>
                             <th scope="col" data-i18n="admin_user_registered">Registered</th>
@@ -677,9 +685,10 @@ require(__DIR__ . "/../includes/layout_header.php");
                         <tbody>
                         <?php foreach ($user_results as $user): ?>
                             <tr>
+                                <td><?php echo (int) $user['id']; ?></td>
                                 <td><?php echo htmlspecialchars((string) $user['username'], ENT_QUOTES, 'UTF-8'); ?></td>
                                 <td><?php echo htmlspecialchars((string) $user['email'], ENT_QUOTES, 'UTF-8'); ?></td>
-                                <td><?php echo htmlspecialchars((string) $user['created_at'], ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php echo opng_datetime_html((string) $user['created_at']); ?></td>
                                 <td data-i18n="<?php echo $user['role'] === 'admin' ? 'role_admin' : 'role_user'; ?>"><?php echo $user['role'] === 'admin' ? 'Administrator' : 'User'; ?></td>
                                 <td><button type="button" class="admin-select-result" data-select-user="<?php echo (int) $user['id']; ?>" data-user-role="<?php echo htmlspecialchars((string) $user['role'], ENT_QUOTES, 'UTF-8'); ?>" data-i18n="admin_select">Select</button></td>
                             </tr>
@@ -869,71 +878,31 @@ require(__DIR__ . "/../includes/layout_header.php");
     </fieldset>
 
     <details class="admin-audit-log">
-        <summary data-i18n="admin_audit_log">Audit log</summary>
+        <summary id="admin-audit-title" data-i18n="admin_audit_log">Audit log</summary>
         <?php if ($audit_error): ?>
             <p class="admin-search-error" role="alert" data-i18n="admin_audit_unavailable">The audit log is unavailable until the database is upgraded.</p>
         <?php elseif ($audit_entries === []): ?>
             <p data-i18n="admin_audit_empty">No administrative actions have been recorded yet.</p>
         <?php else: ?>
-            <div class="table-scroll">
+            <section class="table-scroll" tabindex="0" aria-labelledby="admin-audit-title">
                 <table>
                     <thead><tr>
-                        <th scope="col" data-i18n="admin_audit_date">Date</th>
-                        <th scope="col" data-i18n="admin_audit_actor">Administrator</th>
-                        <th scope="col" data-i18n="admin_audit_action">Action</th>
-                        <th scope="col" data-i18n="admin_audit_target">Target</th>
+                        <th scope="col" data-i18n="date">Date</th>
+                        <th scope="col" data-i18n="audit_actor">Actor</th>
+                        <th scope="col" data-i18n="observability_action">Action</th>
+                        <th scope="col" data-i18n="audit_target">Target</th>
                         <th scope="col" data-i18n="admin_audit_ip">IP hash</th>
                     </tr></thead>
                     <tbody>
                     <?php foreach ($audit_entries as $audit_entry): ?>
-                        <?php
-                        $audit_action = (string) ($audit_entry['action'] ?? '');
-                        $audit_action_key = match ($audit_action) {
-                            'entry.delete' => 'audit_entry_delete',
-                            'database.empty' => 'audit_database_empty',
-                            'user.role' => 'audit_user_role',
-                            'user.delete' => 'audit_user_delete',
-                            'backup.download' => 'audit_backup_download',
-                            'auth.login' => 'audit_auth_login',
-                            'auth.login_failed' => 'audit_auth_login_failed',
-                            'auth.login_limited' => 'audit_auth_login_limited',
-                            'auth.reset_requested' => 'audit_auth_reset_requested',
-                            'auth.reset_completed' => 'audit_auth_reset_completed',
-                            'auth.password_changed' => 'audit_auth_password_changed',
-                            default => '',
-                        };
-                        $audit_action_text = match ($audit_action_key) {
-                            'audit_entry_delete' => 'Entry deleted',
-                            'audit_database_empty' => 'Database emptied',
-                            'audit_user_role' => 'User role changed',
-                            'audit_user_delete' => 'User deleted',
-                            'audit_backup_download' => 'Backup downloaded',
-                            'audit_auth_login' => 'Sign-in succeeded',
-                            'audit_auth_login_failed' => 'Sign-in failed',
-                            'audit_auth_login_limited' => 'Sign-in rate limited',
-                            'audit_auth_reset_requested' => 'Password reset requested',
-                            'audit_auth_reset_completed' => 'Password reset completed',
-                            'audit_auth_password_changed' => 'Password changed',
-                            default => $audit_action,
-                        };
-                        $audit_actor = (string) ($audit_entry['username'] ?? '');
-                        if ($audit_actor === '') {
-                            $audit_actor = $audit_entry['actor_id'] !== null
-                                ? '#' . (int) $audit_entry['actor_id']
-                                : 'system';
-                        }
-                        ?>
                         <tr>
-                            <td><?php echo htmlspecialchars((string) ($audit_entry['created_at'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></td>
-                            <td><?php echo htmlspecialchars($audit_actor, ENT_QUOTES, 'UTF-8'); ?></td>
-                            <td<?php echo $audit_action_key !== '' ? ' data-i18n="' . htmlspecialchars($audit_action_key, ENT_QUOTES, 'UTF-8') . '"' : ''; ?>><?php echo htmlspecialchars($audit_action_text, ENT_QUOTES, 'UTF-8'); ?></td>
-                            <td><?php echo htmlspecialchars((string) ($audit_entry['target'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></td>
-                            <td><code><?php echo htmlspecialchars(substr((string) ($audit_entry['ip_hash'] ?? ''), 0, 12), ENT_QUOTES, 'UTF-8'); ?></code></td>
+                            <?php audit_row_render($audit_entry); ?>
+                            <td><code><?php echo htmlspecialchars(substr((string) $audit_entry['ip_hash'], 0, 12), ENT_QUOTES, 'UTF-8'); ?></code></td>
                         </tr>
                     <?php endforeach; ?>
                     </tbody>
                 </table>
-            </div>
+            </section>
         <?php endif; ?>
     </details>
 

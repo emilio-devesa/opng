@@ -105,13 +105,16 @@ function api_token_create(
 }
 
 /**
- * @return list<array{id: int, name: string, scopes: string, created_at: string, last_used_at: string|null, expires_at: string|null, revoked_at: string|null, username: string}>
+ * @return list<array{id: int, name: string, scopes: string, created_at: string, last_used_at: string|null, expires_at: string|null, status: 'active'|'expired'|'revoked', username: string}>
  */
 function api_token_list(mysqli $db, ?int $userId = null, int $limit = 100): array
 {
     $limit = max(1, min($limit, 500));
     $sql = 'SELECT tokens.id, tokens.user_id, tokens.name, tokens.scopes, tokens.created_at,
-                   tokens.last_used_at, tokens.expires_at, tokens.revoked_at, users.username
+                   tokens.last_used_at, tokens.expires_at, users.username,
+                   CASE WHEN ' . OPNG_API_TOKEN_ACTIVE_SQL . ' THEN \'active\'
+                        WHEN revoked_at IS NULL THEN \'expired\'
+                        ELSE \'revoked\' END AS status
             FROM api_tokens tokens
             JOIN users ON users.id = tokens.user_id';
     if ($userId !== null) {
@@ -140,7 +143,7 @@ function api_token_list(mysqli $db, ?int $userId = null, int $limit = 100): arra
             'created_at' => (string) ($row['created_at'] ?? ''),
             'last_used_at' => is_string($row['last_used_at'] ?? null) ? $row['last_used_at'] : null,
             'expires_at' => is_string($row['expires_at'] ?? null) ? $row['expires_at'] : null,
-            'revoked_at' => is_string($row['revoked_at'] ?? null) ? $row['revoked_at'] : null,
+            'status' => (string) $row['status'],
             'username' => (string) ($row['username'] ?? ''),
         ];
     }

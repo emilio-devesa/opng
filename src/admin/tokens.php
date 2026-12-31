@@ -62,16 +62,15 @@ require(__DIR__ . '/../includes/layout_header.php');
             </tr></thead>
             <tbody>
             <?php foreach ($tokens as $token): ?>
-                <?php $revoked = $token['revoked_at'] !== null; ?>
                 <tr>
                     <td><?php echo htmlspecialchars($token['username'], ENT_QUOTES, 'UTF-8'); ?></td>
                     <td><?php echo htmlspecialchars($token['name'], ENT_QUOTES, 'UTF-8'); ?></td>
                     <td><?php echo htmlspecialchars($token['scopes'], ENT_QUOTES, 'UTF-8'); ?></td>
                     <td><?php echo opng_datetime_html($token['created_at']); ?></td>
                     <td><?php echo $token['last_used_at'] !== null ? opng_datetime_html($token['last_used_at']) : '<span data-i18n="api_token_never">Never</span>'; ?></td>
-                    <td data-i18n="<?php echo $revoked ? 'api_token_status_revoked' : 'api_token_status_active'; ?>"><?php echo $revoked ? 'Revoked' : 'Active'; ?></td>
+                    <td data-i18n="api_token_status_<?php echo $token['status']; ?>"><?php echo ucfirst($token['status']); ?></td>
                     <td>
-                        <?php if (!$revoked): ?>
+                        <?php if ($token['status'] === 'active'): ?>
                         <form method="post" action="tokens_action.php" class="inline-form" autocomplete="off">
                             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
                             <input type="hidden" name="token_id" value="<?php echo (int) $token['id']; ?>">

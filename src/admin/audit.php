@@ -9,6 +9,7 @@ require_once __DIR__ . '/../bootstrap.php';
 session_start_secured();
 require_once('../includes/admin_guard.php');
 require_once('../includes/audit_log.php');
+require_once('../includes/api_tokens.php');
 $asset_version = opng_asset_version();
 
 if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
@@ -46,17 +47,16 @@ if (!$valid_date($from_filter) || !$valid_date($to_filter)) {
 $conditions = [];
 $params = [];
 if ($action_filter !== '') {
-    $conditions[] = 'audit_log.action LIKE ?';
-    $params[] = $action_filter . '%';
+    $conditions[] = 'audit_log.action = ?';
+    $params[] = $action_filter;
 }
-if ($actor_filter !== '') {
-    if (ctype_digit($actor_filter)) {
-        $conditions[] = 'audit_log.actor_id = ?';
-        $params[] = (int) $actor_filter;
-    } else {
-        $conditions[] = 'users.username LIKE ?';
-        $params[] = $actor_filter . '%';
-    }
+if (ctype_digit($actor_filter)) {
+    // A username can also be made of digits.
+    $conditions[] = '(audit_log.actor_id = ? OR users.username LIKE ?)';
+    array_push($params, $actor_filter, db_like_prefix($actor_filter));
+} elseif ($actor_filter !== '') {
+    $conditions[] = 'users.username LIKE ?';
+    $params[] = db_like_prefix($actor_filter);
 }
 if ($from_filter !== '') {
     $conditions[] = 'audit_log.created_at >= ?';
@@ -171,7 +171,7 @@ try {
         $result->free();
     }
 
-    $result = $db->query('SELECT COUNT(*) AS total FROM api_tokens WHERE revoked_at IS NULL');
+    $result = $db->query('SELECT COUNT(*) AS total FROM api_tokens WHERE ' . OPNG_API_TOKEN_ACTIVE_SQL);
     if ($result && ($row = $result->fetch_assoc())) {
         $active_tokens = (int) ($row['total'] ?? 0);
     }
@@ -206,7 +206,7 @@ $page_title_i18n = 'audit_viewer_title';
 $base = '../';
 require(__DIR__ . '/../includes/layout_header.php');
 ?>
-    <h1 data-i18n="audit_viewer_title">Audit log</h1>
+    <h1 id="audit-title" data-i18n="audit_viewer_title">Audit log</h1>
     <p data-i18n="audit_viewer_intro">Sensitive account and administration events. Addresses are stored only as hashes.</p>
 
     <fieldset class="admin-metrics observability-panel">
@@ -219,8 +219,8 @@ require(__DIR__ . '/../includes/layout_header.php');
             <div><dt data-i18n="observability_tokens">Active API tokens</dt><dd><?php echo $active_tokens; ?></dd></div>
         </dl>
         <?php if ($rate_summary !== []): ?>
-        <h2 data-i18n="observability_rate_limits">Rate-limit activity (15 min)</h2>
-        <div class="table-scroll">
+        <h2 id="rate-limits-title" data-i18n="observability_rate_limits">Rate-limit activity (15 min)</h2>
+        <section class="table-scroll" tabindex="0" aria-labelledby="rate-limits-title">
             <table>
                 <thead><tr>
                     <th scope="col" data-i18n="observability_action">Action</th>
@@ -237,7 +237,7 @@ require(__DIR__ . '/../includes/layout_header.php');
                 <?php endforeach; ?>
                 </tbody>
             </table>
-        </div>
+        </section>
         <?php else: ?>
         <p data-i18n="observability_rate_limits_empty">No rate-limit activity in the last 15 minutes.</p>
         <?php endif; ?>
@@ -245,8 +245,13 @@ require(__DIR__ . '/../includes/layout_header.php');
 
     <form method="get" action="audit.php" class="admin-search-form">
         <label for="audit_action" data-i18n="observability_action">Action:</label>
-        <input id="audit_action" name="action" type="text" maxlength="32" value="<?php echo htmlspecialchars($action_filter, ENT_QUOTES, 'UTF-8'); ?>">
-        <label for="audit_actor" data-i18n="audit_actor">Actor (username or id):</label>
+        <select id="audit_action" name="action">
+            <option value="" data-i18n="audit_any_action">Any</option>
+            <?php foreach (OPNG_AUDIT_ACTIONS as $action): ?>
+            <option value="<?php echo $action; ?>" data-i18n="<?php echo audit_action_key($action); ?>"<?php echo $action === $action_filter ? ' selected' : ''; ?>><?php echo htmlspecialchars(opng_t(audit_action_key($action)), ENT_QUOTES, 'UTF-8'); ?></option>
+            <?php endforeach; ?>
+        </select>
+        <label for="audit_actor" data-i18n="audit_actor_filter">Username or user ID:</label>
         <input id="audit_actor" name="actor" type="text" maxlength="50" value="<?php echo htmlspecialchars($actor_filter, ENT_QUOTES, 'UTF-8'); ?>">
         <label for="audit_from" data-i18n="audit_from">From (UTC)</label>
         <input id="audit_from" name="from" type="date" value="<?php echo htmlspecialchars($from_filter, ENT_QUOTES, 'UTF-8'); ?>">
@@ -258,28 +263,25 @@ require(__DIR__ . '/../includes/layout_header.php');
     <?php if ($audit_rows === []): ?>
     <p data-i18n="audit_empty">No audit events match these filters.</p>
     <?php else: ?>
-    <div class="table-scroll">
+    <section class="table-scroll" tabindex="0" aria-labelledby="audit-title">
         <table>
             <thead><tr>
                 <th scope="col" data-i18n="id">ID</th>
+                <th scope="col" data-i18n="date">Date</th>
                 <th scope="col" data-i18n="audit_actor">Actor</th>
                 <th scope="col" data-i18n="observability_action">Action</th>
                 <th scope="col" data-i18n="audit_target">Target</th>
-                <th scope="col" data-i18n="date">Date</th>
             </tr></thead>
             <tbody>
             <?php foreach ($audit_rows as $row): ?>
                 <tr>
                     <td><?php echo (int) $row['id']; ?></td>
-                    <td><?php echo $row['username'] !== null ? htmlspecialchars((string) $row['username'], ENT_QUOTES, 'UTF-8') : '<span data-i18n="audit_system">System</span>'; ?></td>
-                    <td><code><?php echo htmlspecialchars((string) $row['action'], ENT_QUOTES, 'UTF-8'); ?></code></td>
-                    <td><?php echo htmlspecialchars((string) $row['target'], ENT_QUOTES, 'UTF-8'); ?></td>
-                    <td><?php echo opng_datetime_html((string) $row['created_at']); ?></td>
+                    <?php audit_row_render($row); ?>
                 </tr>
             <?php endforeach; ?>
             </tbody>
         </table>
-    </div>
+    </section>
     <?php endif; ?>
     <?php if ($older_href !== ''): ?>
     <p><a href="<?php echo htmlspecialchars($older_href, ENT_QUOTES, 'UTF-8'); ?>" data-i18n="next">Next »</a></p>

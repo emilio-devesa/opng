@@ -22,10 +22,9 @@ if (!$db) {
     opng_error_redirect('error_database_unavailable', '../error.php');
 }
 $session_user_id = require_admin($db, 'trash.php');
-$threads = trash_list_threads($db);
+['threads' => $threads, 'next' => $next] = trash_list_threads($db);
 $db->close();
 
-$retention_days = trash_retention_days();
 $flash = http_string_parameter($_GET, 'msg', 32, false);
 $flash_key = match ($flash) {
     'restored' => 'trash_restored',
@@ -111,6 +110,9 @@ require(__DIR__ . '/../includes/layout_header.php');
             </tbody>
         </table>
     </div>
+    <?php endif; ?>
+    <?php if ($next !== null): ?>
+    <p><a href="trash.php?cursor=<?php echo urlencode($next); ?>" data-i18n="next">Next »</a></p>
     <?php endif; ?>
     <p><a href="admin.php" data-i18n="cancel">Cancel</a></p>
 <?php require(__DIR__ . '/../includes/layout_footer.php'); ?>

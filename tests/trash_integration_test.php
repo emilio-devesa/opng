@@ -186,8 +186,8 @@ try {
             && $thread['entries'] === 3,
         'the trash resolves any thread member to its root and remembers who removed it'
     );
-    $owned = trash_list_threads($db, $owner_id);
-    $all = trash_list_threads($db);
+    $owned = trash_list_threads($db, $owner_id)['threads'];
+    $all = trash_list_threads($db)['threads'];
     trash_assert(count($owned) === 1 && count($all) === 1, 'the trash lists one thread for owners and administrators');
     trash_assert($owned[0]['entries'] === 3, 'the trash counts the root and every reply once');
 
@@ -200,7 +200,7 @@ try {
     trash_soft_delete_thread($db, 'trash-root', $reply_id, 'admin');
     trash_assert(
         trash_restore_thread($db, 'trash-root', $owner_id) === 0
-            && !trash_author_can_restore(trash_list_threads($db, $owner_id)[0], $owner_id),
+            && !trash_author_can_restore(trash_list_threads($db, $owner_id)['threads'][0], $owner_id),
         'the author cannot restore a thread that an administrator removed'
     );
     trash_assert(

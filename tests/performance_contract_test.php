@@ -46,10 +46,9 @@ assert_perf(
 $admin = file_get_contents($root . '/src/admin/admin.php');
 assert_perf(
     is_string($admin)
-        && str_contains($admin, '$params[] = $entry_author . \'%\'')
-        && str_contains($admin, '$search_pattern = $user_query . \'%\'')
-        && !str_contains($admin, '$params[] = \'%\' . $entry_author . \'%\'')
-        && !str_contains($admin, '$search_pattern = \'%\' . $user_query . \'%\''),
+        && str_contains($admin, '$params[] = db_like_prefix($entry_author)')
+        && str_contains($admin, '$search_pattern = db_like_prefix($user_query)')
+        && !str_contains($admin, "'%' ."),
     'admin searches use prefix patterns instead of leading wildcards',
     $failures
 );

@@ -23,10 +23,9 @@ if (!$db) {
 }
 $user_id = require_authenticated_user();
 $is_admin = refresh_account_role($db) === 'admin';
-$threads = trash_list_threads($db, $user_id);
+['threads' => $threads, 'next' => $next] = trash_list_threads($db, $user_id);
 $db->close();
 
-$retention_days = trash_retention_days();
 $flash = http_string_parameter($_GET, 'msg', 32, false);
 $flash_key = match ($flash) {
     'restored' => 'trash_restored',
@@ -83,6 +82,9 @@ require(__DIR__ . '/../includes/layout_header.php');
                 </tbody>
             </table>
         </div>
+        <?php endif; ?>
+        <?php if ($next !== null): ?>
+        <p><a href="trash.php?cursor=<?php echo urlencode($next); ?>" data-i18n="next">Next »</a></p>
         <?php endif; ?>
         <p><a href="security.php" data-i18n="security_title">Account security</a></p>
     </section>
