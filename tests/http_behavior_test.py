@@ -14,6 +14,7 @@ from pathlib import Path
 import re
 import secrets
 import shutil
+import socket
 import socketserver
 import subprocess
 import tempfile
@@ -40,7 +41,7 @@ class Forms(html.parser.HTMLParser):
 
     def __init__(self, page):
         super().__init__()
-        self.forms, self._form, self._select = [], None, None
+        self.forms, self._form, self._select, self._textarea = [], None, None, None
         self.feed(page)
 
     def handle_starttag(self, tag, attributes):
@@ -56,6 +57,7 @@ class Forms(html.parser.HTMLParser):
         elif tag == "button" and a.get("name"):
             self._add(a["name"], None, False, a.get("value", ""))
         elif tag == "textarea" and a.get("name"):
+            self._textarea = a["name"]
             self._add(a["name"], "", "required" in a)
         elif tag == "select" and a.get("name"):
             self._select = a["name"]
@@ -65,9 +67,17 @@ class Forms(html.parser.HTMLParser):
             if control["value"] is None or "selected" in a:
                 control["value"] = a.get("value", "")
 
+    def handle_data(self, data):
+        if self._textarea:
+            self._form["controls"][self._textarea]["value"] += data
+
     def handle_endtag(self, tag):
         if tag == "form":
             self._form = None
+        elif tag == "textarea" and self._textarea:
+            # Browsers ignore one line break right after the opening tag.
+            control = self._form["controls"][self._textarea]
+            control["value"], self._textarea = control["value"].removeprefix("\n"), None
         elif tag == "select":
             self._select = None
 
@@ -75,6 +85,26 @@ class Forms(html.parser.HTMLParser):
         known = self._form["controls"].get(name)
         if known is None or known["value"] is None:
             self._form["controls"][name] = {"value": value, "required": required, "checked": checked_value}
+        else:
+            # A checkbox after a hidden field that stands for the unticked box.
+            known["checked"] = checked_value
+
+
+def offered(page, action):
+    """What the form that posts to `action` contains, as the visitor finds it."""
+    form = next(form for form in Forms(page.html).forms if form["action"] == action)
+    return {name: control["value"] for name, control in form["controls"].items()}
+
+
+def links(page):
+    """The texts of the links in a page."""
+    return {html.unescape(text.strip()) for text in re.findall(r"<a [^>]*>([^<]*)</a>", page.html)}
+
+
+def reason(page):
+    """The message with which a form was shown again."""
+    found = re.search(r'id="form-error" role="alert" data-i18n="(\w+)">[^<]+<', page.html)
+    return found and found[1]
 
 
 class Mailbox(socketserver.StreamRequestHandler):
@@ -279,6 +309,131 @@ def a_revoked_session_loses_its_identity_at_once(site):
     assert site.sql("SELECT password_hash FROM users WHERE username='writer'") == before
 
 
+WRITTEN = {"input_topic": "kept topic", "input_text": "\n  kept <text> &amp;\n", "input_language": "Python",
+           "visibility": "unlisted", "expiry": "1d"}
+
+
+def kept(page, action, **expected):
+    """The form still has what the author wrote."""
+    form = offered(page, action)
+    assert {name: form[name] for name in expected} == expected, form
+
+
+@scenario
+def a_rejected_paste_keeps_what_was_written(site):
+    """UX-15: a wrong CAPTCHA discarded the text, the topic and the access options."""
+    guest = site.client()
+    page = guest.submit(guest.open("/pastebin.php"), "submit.php", protection_password="secret",
+                        captcha_answer="WRONG", **WRITTEN)
+    assert (page.status, reason(page)) == (400, "captcha_incorrect"), (page.status, page.url)
+    kept(page, "submit.php", **WRITTEN)
+    # The password is not repeated, and without it the paste is not published.
+    assert "secret" not in page.html and offered(page, "submit.php")["protection_password"] == ""
+    try:
+        guest.submit(page, "submit.php", captcha_answer="WRONG")
+        raise SystemExit("the password was not required again")
+    except AssertionError as error:
+        assert "protection_password" in str(error), error
+    page = guest.submit(page, "submit.php", protection_password="secret", captcha_answer=site.solve_captcha(guest))
+    assert "/unlock.php?id=" in page.url, page.url
+    stored = "SELECT CONCAT_WS('|',topic,HEX(text),language,visibility,expires_at IS NOT NULL,protection_hash IS NOT NULL) " \
+             "FROM entries WHERE topic='kept topic'"
+    assert site.sql(stored) == f"kept topic|{WRITTEN['input_text'].encode().hex().upper()}|Python|unlisted|1|1"
+
+    # A reply keeps its thread too, and its challenge returns to the reply form.
+    parent = site.paste(site.user("writer"))
+    page = guest.submit(guest.open(f"/view.php?id={parent}&tab=reply"), "submit.php", input_text="my reply", captcha_answer="WRONG")
+    kept(page, "submit.php", input_text="my reply", parent_id=parent)
+    link = html.unescape(re.search(r'class="captcha-mode-link" href="([^"]+)"', page.html)[1])
+    page = guest.open("/" + link)
+    assert page.url.endswith(f"/view.php?tab=reply&id={parent}"), page.url
+
+
+@scenario
+def an_expired_session_keeps_what_was_written(site):
+    """UX-15: the author was sent to the sign-in form and lost the text."""
+    author = site.user("writer")
+    written = dict(WRITTEN, input_topic="late topic", visibility="private")
+    page = author.open("/pastebin.php")
+    site.sql("UPDATE users SET session_version=session_version+1 WHERE username='writer'")
+    page = author.submit(page, "submit.php", **written)
+    assert reason(page) == "error_form_expired", page.url
+    kept(page, "submit.php", **written)
+    # The visitor can no longer publish it as private, and it does not become public.
+    page = author.submit(page, "submit.php", captcha_answer="WRONG")
+    assert (page.status, reason(page)) == (403, "error_private_requires_login"), (page.status, reason(page))
+    kept(page, "submit.php", **written)
+    site.login(author, "writer")  # in another tab
+    page = author.submit(page, "submit.php", captcha_answer="WRONG")
+    assert reason(page) == "error_form_expired"
+    page = author.submit(page, "submit.php")
+    assert "/view.php?id=" in page.url
+    assert site.sql("SELECT CONCAT_WS('|',u.username,e.visibility) FROM entries e JOIN users u ON u.id=e.user_id "
+                    "WHERE topic='late topic'") == "writer|private"
+
+    entry = site.paste(author)
+    page = author.open(f"/view.php?id={entry}&tab=edit")
+    site.sql("UPDATE users SET session_version=session_version+1 WHERE username='writer'")
+    page = author.submit(page, "update.php", input_text="late edit")
+    kept(page, "update.php", input_text="late edit", input_ID=entry)
+    assert site.sql(f"SELECT text FROM entries WHERE id='{entry}'") == "text"
+
+
+@scenario
+def limits_are_explained(site):
+    """ROB-34: long topics and texts got a generic answer, and invalid UTF-8 an internal error."""
+    user, limit = site.user("writer"), 1024 * 1024
+    for topic, text, expected in (
+            ("例" * 85, "x", None), ("例" * 86, "x", "error_topic_too_large"), ("例" * 200, "x", "error_topic_too_large"),
+            ("limit", "x" * limit, None), ("limit", "x" * (limit + 1), "error_text_too_large"),
+            ("limit", "x" * (limit + 2), "error_text_too_large"),
+            (b"\xff", "x", "error_invalid_encoding"), ("limit", b"\xff", "error_invalid_encoding")):
+        page = user.submit(user.open("/pastebin.php"), "submit.php", input_topic=topic, input_text=text)
+        case = (len(topic), len(text), page.status, page.url)
+        assert reason(page) == expected, case
+        assert page.status == (400 if expected else 200), case
+
+
+@scenario
+def crossed_edits_do_not_overwrite_each_other(site):
+    """ROB-35: the last of two people to save silently replaced the text of the other."""
+    owner, admin = site.user("writer"), site.admin()
+    entry = site.paste(owner, input_text="original")
+    form, text = f"/view.php?id={entry}&tab=edit", f"SELECT text FROM entries WHERE id='{entry}'"
+    mine, theirs = owner.open(form), admin.open(form)
+    admin.submit(theirs, "update.php", input_text="by the administrator")
+    page = owner.submit(mine, "update.php", input_text="by the author")
+    assert (page.status, reason(page)) == (409, "error_edit_conflict"), (page.status, page.url)
+    assert site.sql(text) == "by the administrator" and "<code>by the administrator</code>" in page.html
+    kept(page, "update.php", input_text="by the author")
+    # Saving again is a decision taken after seeing the other version.
+    assert "/view.php" in owner.submit(page, "update.php").url and site.sql(text) == "by the author"
+    # A double click on the button is not a conflict.
+    mine = owner.open(form)
+    for _ in range(2):
+        assert "/view.php" in owner.submit(mine, "update.php", input_text="twice").url
+
+    # The access options count: an old form does not publish it again.
+    mine = owner.open(form)
+    admin.submit(admin.open(form), "update.php", visibility="private")
+    page = owner.submit(mine, "update.php", input_text="with the old options")
+    assert (page.status, reason(page)) == (409, "error_edit_conflict"), (page.status, page.url)
+    assert site.sql(f"SELECT visibility FROM entries WHERE id='{entry}'") == "private"
+
+    # A password set meanwhile protects the text here as well.
+    admin.submit(admin.open(form), "update.php", input_text="now protected", protection_password="secret")
+    page = owner.submit(page, "update.php")
+    assert (page.status, reason(page)) == (403, "error_protection_required"), (page.status, page.url)
+    assert "now protected" not in page.html
+    kept(page, "update.php", input_text="with the old options")
+    unlock = owner.open(f"/unlock.php?id={entry}")
+    owner.submit(unlock, "unlock.php", protection_password="secret")
+    page = owner.submit(page, "update.php")
+    assert reason(page) == "error_edit_conflict" and "<code>now protected</code>" in page.html
+    owner.submit(page, "update.php")
+    assert site.sql(text) == "with the old options"
+
+
 @scenario
 def trashed_and_expired_pastes_cannot_be_edited(site):
     """SEC-33: a form opened before the removal still saved its changes."""
@@ -376,8 +531,9 @@ def a_full_quota_does_not_look_like_an_outage(site):
                 (quota // 2, {"status": "ok"}, "/view.php", "/view.php"),
                 (quota * 95 // 100, {"status": "ok", "storage": "low"}, "error_guest_storage_quota", "/view.php"),
                 (quota, {"status": "ok", "storage": "low"}, "error_global_storage_quota", "error_global_storage_quota")):
-            assert for_guest in publish(guest, used).url, ("guest", used)
-            assert for_account in publish(owner, used).url, ("account", used)
+            for client, expected in ((guest, for_guest), (owner, for_account)):
+                page = publish(client, used)
+                assert expected in (urllib.parse.urlsplit(page.url).path, reason(page)), (expected, used, page.url)
             page = guest.open("/healthz.php")
             assert page.status == 200 and json.loads(page.html) == health, (used, page.status, page.html)
     finally:
@@ -592,6 +748,137 @@ def a_new_password_can_cut_off_the_api_tokens(site):
     assert site.sql(active) == "0"
     assert site.login(site.client(), "reader", "a-fourth-password").url.endswith("/index.php")
     site.sql("UPDATE users r JOIN users w ON w.username='writer' SET r.password_hash=w.password_hash WHERE r.username='reader'")
+
+
+@scenario
+def every_title_finds_itself(site):
+    """UX-16: words that the database does not index made the search find nothing."""
+    token = "opng_" + secrets.token_hex(32)
+    site.sql("INSERT INTO api_tokens(user_id,name,token_hash,scopes) SELECT id,'search',"
+             f"SHA2('{token}',256),'read' FROM users WHERE username='writer'")
+    writer, visitor, admin = site.user("writer"), site.client(), site.admin()
+    visitor.http.addheaders.append(("Authorization", f"Bearer {token}"))
+    titles = {"Notas de la reunion": ("search_ignored", "de, la"), "The best of Vim": ("search_ignored", "The, of"),
+              "Go": ("search_prefix", "Go"), "例": ("search_prefix", "例"), "C++": ("search_prefix", "C++"),
+              "50% & more_": ("search_ignored", "50"), "50%": ("search_prefix", "50%"), "Release notes": None}
+    for title in titles:
+        site.paste(writer, input_topic=title)
+    for title, notice in titles.items():
+        query = urllib.parse.quote(title)
+        for page in (visitor.open(f"/index.php?q={query}"),
+                     admin.open(f"/admin/admin.php?search_entries=1&entry_topic={query}")):
+            assert title in links(page), (title, page.url)
+            shown = re.search(r'role="status"><span data-i18n="(\w+)">[^<]+</span> ([^<]+)<', page.html)
+            assert (shown and (shown[1], html.unescape(shown[2]))) == notice, (title, shown and shown.groups())
+        for version in ("v1", "v2"):
+            answer = json.loads(visitor.open(f"/api/{version}/entries?topic={query}").html)
+            assert title in [entry["topic"] for entry in answer["data"]], (version, title)
+    # The characters of LIKE are not wildcards.
+    for query in ("%25", "R_"):
+        assert not links(visitor.open(f"/index.php?q={query}")) & set(titles), query
+
+
+@scenario
+def only_public_entries_can_be_indexed(site):
+    """SEC-51: search engines could list unlisted entries and account pages."""
+    author, visitor = site.user("writer"), site.client()
+    pages = {f"/view.php?id={site.paste(author)}": None, "/index.php": None, "/pastebin.php": None,
+             f"/view.php?id={site.paste(author, visibility='unlisted')}": "noindex",
+             f"/view.php?id={site.paste(author, protection_password='secret')}": "noindex",
+             "/auth/login.php": "noindex", "/auth/register.php": "noindex"}
+    for path, expected in pages.items():
+        page = visitor.open(path)
+        assert (page.status, page.headers["X-Robots-Tag"]) == (200, expected), (path, page.headers["X-Robots-Tag"])
+    private = f"/view.php?id={site.paste(author, visibility='private')}"
+    assert author.open(private).headers["X-Robots-Tag"] == "noindex"
+
+
+@scenario
+def head_answers_like_get(site):
+    """ROB-37: availability monitors and link checkers got a 405."""
+    client = site.client()
+    entry = site.paste(site.user("writer"))
+    for path in ("/index.php", "/pastebin.php", f"/view.php?id={entry}", "/view.php?id=missing", "/auth/login.php",
+                 "/admin/admin.php", "/healthz.php", "/api/v2/entries", "/submit.php"):
+        get, head = (client.open(path, method=method, follow=False) for method in ("GET", "HEAD"))
+        assert get.status == head.status, (path, get.status, head.status)
+        changing = ("Date", "X-Request-ID", "Set-Cookie")
+        assert [h for h in get.headers.items() if h[0] not in changing] == \
+               [h for h in head.headers.items() if h[0] not in changing], path
+    address = urllib.parse.urlsplit(site.base)
+    with socket.create_connection((address.hostname, address.port)) as raw:
+        raw.sendall(b"HEAD /index.php HTTP/1.0\r\n\r\n")
+        answer = raw.makefile("rb").read()
+    assert b" 200 " in answer.split(b"\r\n")[0] and answer.endswith(b"\r\n\r\n"), answer[-200:]
+
+
+@scenario
+def the_trash_shows_every_thread(site):
+    """UX-22: the list stopped at 100 threads, so the older ones could not be restored."""
+    owner, admin = site.user("reader"), site.admin()
+    # Every third thread was removed in the same second as the previous ones.
+    site.sql("INSERT INTO entries(id,user_id,topic,language,text,date,root_id,depth,deleted_at,deleted_by) "
+             "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<101) "
+             "SELECT CONCAT('trash',LPAD(i,4,'0')),u.id,CONCAT('trashed ',i),'Plaintext','x',UTC_TIMESTAMP(),"
+             "CONCAT('trash',LPAD(i,4,'0')),0,UTC_TIMESTAMP() - INTERVAL i DIV 3 MINUTE,u.id "
+             "FROM n JOIN users u ON u.username='reader'")
+    for client, directory in ((admin, "admin"), (owner, "auth")):
+        seen, page = [], client.open(f"/{directory}/trash.php")
+        while True:
+            seen += dict.fromkeys(re.findall(r'name="input_ID" value="(trash\d+)"', page.html))
+            older = re.search(r'href="(trash\.php\?cursor=[^"]+)" data-i18n="next"', page.html)
+            if not older:
+                break
+            page = client.open(f"/{directory}/{html.unescape(older[1])}")
+        assert len(seen) == len(set(seen)) == 101, (directory, len(seen), len(set(seen)))
+        assert client.open(f"/{directory}/trash.php?cursor=nonsense").status == 400
+    owner.submit(page, "trash_action.php", {"input_ID": seen[-1]})
+    assert site.sql("SELECT id FROM entries WHERE id LIKE 'trash0%' AND deleted_at IS NULL") == seen[-1]
+    site.sql("DELETE FROM entries WHERE id LIKE 'trash0%'")
+
+
+@scenario
+def the_audit_log_can_be_read_and_filtered(site):
+    """UX-19: it showed internal codes, and could not find a username made of digits."""
+    admin = site.admin()
+    site.sql("INSERT INTO users(username,email,password_hash) VALUES ('20260','digits@example.test','x')")
+    site.sql("INSERT INTO audit_log(actor_id,action,target,ip_hash) SELECT id,'user.role','by digits',REPEAT('0',64) "
+             "FROM users WHERE username='20260'")
+    number = site.sql("SELECT id FROM users WHERE username='20260'")
+    def targets(**filters):
+        page = admin.open("/admin/audit.php?" + urllib.parse.urlencode(filters))
+        rows = re.findall(r"<tr>\s*<td>\d+</td>(.*?)</tr>", page.html, re.S)
+        for row in rows:
+            assert "<time datetime=" in row and re.search(r'data-i18n="audit_[a-z]+_', row), row
+        return "".join(rows)
+    for actor in ("20260", number, "2026"):
+        assert "by digits" in targets(actor=actor), actor
+    assert "by digits" not in targets(actor="%") and "by digits" not in targets(actor="admin")
+    assert "by digits" in targets(action="user.role") and "by digits" not in targets(action="user.delete")
+    # Both pages show the same text for the same event.
+    assert ">User role changed</span>" in targets(action="user.role")
+    assert ">User role changed</span>" in admin.open("/admin/admin.php").html
+    site.sql("DELETE FROM users WHERE username='20260'")
+
+
+@scenario
+def tokens_show_their_real_state(site):
+    """UX-21: an expired token was shown as active, with a permission that does not exist."""
+    user, admin = site.user("reader"), site.admin()
+    site.sql("DELETE FROM api_tokens")
+    page = user.open("/auth/tokens.php")
+    assert offered(page, "tokens_action.php")["scopes[]"] == "read" and 'value="write"' not in page.html
+    user.submit(page, "tokens_action.php", {"action": "create"}, name="active one", current_password=PASSWORD)
+    for name, column in (("expired one", "expires_at"), ("revoked one", "revoked_at")):
+        site.sql(f"INSERT INTO api_tokens(user_id,name,token_hash,scopes,{column}) SELECT id,'{name}',"
+                 f"'{secrets.token_hex(32)}','read',UTC_TIMESTAMP() - INTERVAL 1 HOUR FROM users WHERE username='reader'")
+    assert site.sql("SELECT GROUP_CONCAT(DISTINCT scopes) FROM api_tokens") == "read"
+    for client, path in ((user, "/auth/tokens.php"), (admin, "/admin/tokens.php")):
+        rows = [row for row in client.open(path).html.split("<tr>") if " one</td>" in row]
+        assert len(rows) == 3
+        for row in rows:
+            name, state = re.search(r"<td>(\w+) one</td>", row)[1], re.search(r"api_token_status_(\w+)", row)[1]
+            assert name == state and ("<form" in row) == (state == "active"), (path, name, state)
 
 
 def main():

@@ -4,9 +4,9 @@
    Complete stylesheet rewritten (v0.8, Phase 3) for light and dark mode.
 
    - CSS tokens in :root (light) and body.dark-mode (dark).
-   - Single theme mechanism: the .dark-mode class is applied to <body> from
-     assets/js/dark-mode.js (localStorage "theme"). The default is light
-     (no class) and dark mode is enabled with body.dark-mode.
+   - Single theme mechanism: assets/js/dark-mode.js applies the .dark-mode
+     class to <body>, from the saved choice or the system preference. Without
+     the class, or without JavaScript, the theme is light.
    - No external fonts: system fonts for text and monospace for code.
    - No libraries: plain CSS only, no frameworks.
    ========================================================================== */
@@ -15,6 +15,8 @@
 /* COLOR AND TYPOGRAPHY TOKENS */
 /* ========================= */
 :root {
+    color-scheme: light;
+
     --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
         "Helvetica Neue", Arial, sans-serif;
     --font-mono: "SFMono-Regular", ui-monospace, "JetBrains Mono", Menlo, Consolas,
@@ -72,6 +74,10 @@
     --shadow: 0 12px 32px rgba(23, 40, 76, 0.08);
     --shadow-soft: 0 4px 14px rgba(23, 40, 76, 0.06);
     --radius: 14px;
+}
+
+:root.dark-scheme {
+    color-scheme: dark;
 }
 
 body.dark-mode {
@@ -421,7 +427,8 @@ form.search-form button {
 /* TABLES — LISTING */
 /* ========================= */
 .table-scroll {
-    width: 100%;
+    /* Contains the visually hidden texts too, or they would widen the page. */
+    position: relative;
     overflow-x: auto;
     border: 1px solid var(--border);
     border-radius: var(--radius);
@@ -1404,6 +1411,9 @@ button.field-help-trigger[type="button"]:focus-visible {
 /* FIELDSETS (ADMIN) */
 /* ========================= */
 fieldset {
+    /* Browsers make fieldsets as wide as their content, so a table inside one
+       would widen the page instead of scrolling (UX-14). */
+    min-width: 0;
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--surface);
@@ -1705,7 +1715,6 @@ legend {
     width: auto;
     max-width: 100%;
     justify-self: start;
-    white-space: nowrap;
 }
 
 #Content .admin-action-trigger.danger {
@@ -1751,10 +1760,6 @@ legend {
 .admin-action-dialog pre {
     margin: 0 0 0.75rem;
     padding: 0.65rem 0.8rem;
-    overflow-x: auto;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--surface-2);
 }
 
 .admin-action-dialog fieldset {
@@ -2202,6 +2207,7 @@ legend {
 
 #SiteHeader .header-actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: flex-end;
     gap: 0.65rem;
@@ -2711,6 +2717,18 @@ footer .back-to-top:hover {
 
 .history-back {
     margin: 1rem 0 0;
+}
+
+/* Without scripts nothing can open a dialog: show its form in the page. */
+:root:not(.has-scripts) dialog {
+    display: block;
+    position: static;
+    width: auto;
+    margin: 1rem 0;
+}
+
+:root:not(.has-scripts) #Content :is([aria-haspopup="dialog"], [data-admin-dialog-close], [data-delete-paste-close], [data-select-user]) {
+    display: none;
 }
 
 /* ========================= */

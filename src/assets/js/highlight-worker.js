@@ -1,10 +1,10 @@
 // Syntax-highlighting worker (10.8).
 //
-// Large pastes are highlighted off the main thread. The worker loads the same
-// highlight.js bundle as the page and returns the escaped HTML fragment.
+// Pastes are highlighted off the main thread. The worker loads highlight.js with
+// its own ?v= version and returns the escaped HTML fragment.
 "use strict";
 
-importScripts("../vendor/highlight.min.js");
+importScripts("../vendor/highlight.min.js" + self.location.search);
 
 self.onmessage = function (event) {
     const payload = event.data || {};

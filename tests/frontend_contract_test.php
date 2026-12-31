@@ -284,38 +284,38 @@ if (
 ) {
     $failures[] = 'Field help script does not toggle aria-expanded or close on Escape';
 }
-foreach ([
-    ['/src/pastebin.php', 'visibility-help', 'protection-password-help'],
-    ['/src/view.php', 'edit-visibility-help', 'edit-protection-password-help'],
-] as [$field_help_path, $visibility_help_id, $password_help_id]) {
-    $field_help_page = file_get_contents($root . $field_help_path);
-    if (
-        !is_string($field_help_page)
-        || !str_contains($field_help_page, 'class="field-label-row"')
-        || !str_contains($field_help_page, 'data-help-trigger')
-        || !str_contains($field_help_page, 'aria-controls="' . $visibility_help_id . '"')
-        || !str_contains($field_help_page, 'aria-controls="' . $password_help_id . '"')
-        || !str_contains($field_help_page, 'aria-describedby="' . $visibility_help_id . '"')
-        || !str_contains($field_help_page, 'aria-describedby="' . $password_help_id . '"')
-        || !str_contains($field_help_page, 'assets/js/field-help.js')
-    ) {
-        $failures[] = "{$field_help_path} does not render the accessible inline field help";
-    }
-}
-$pastebin_quota_page = file_get_contents($root . '/src/pastebin.php');
+// tests/paste_form_test.php renders the shared editor and checks its fields.
+$pastebin_page = file_get_contents($root . '/src/pastebin.php');
+$view_page = file_get_contents($root . '/src/view.php');
 if (
-    !is_string($pastebin_quota_page)
-    || !str_contains($pastebin_quota_page, 'class="length-meter-row"')
-    || !str_contains($pastebin_quota_page, 'length-meter-quota')
-    || !str_contains($pastebin_quota_page, 'data-i18n="storage_quota_notice"')
+    !is_string($pastebin_page)
+    || substr_count($pastebin_page, 'paste_form_render(') !== 1
+    || !is_string($view_page)
+    || substr_count($view_page, 'paste_form_render(') !== 2
+    || str_contains($pastebin_page . $view_page, '<textarea')
 ) {
-    $failures[] = 'The creation form does not place the quota notice beside the length meter';
+    $failures[] = 'The create, edit and reply pages do not use the shared editor';
+}
+$paste_form = file_get_contents($root . '/src/includes/paste_form.php');
+if (
+    !is_string($paste_form)
+    || !str_contains($paste_form, 'class="field-label-row"')
+    || !str_contains($paste_form, 'data-help-trigger')
+    || !str_contains($paste_form, 'aria-controls="visibility-help"')
+    || !str_contains($paste_form, 'aria-controls="protection-password-help"')
+    || !str_contains($paste_form, "\$describe('visibility', 'visibility-help')")
+    || !str_contains($paste_form, "\$describe('protection_password', 'protection-password-help'")
+    || !str_contains($paste_form, 'assets/js/field-help.js')
+) {
+    $failures[] = 'The editor does not render the accessible inline field help';
 }
 if (
-    !is_string($pastebin_quota_page)
-    || !str_contains($pastebin_quota_page, '<a href="auth/login.php" data-i18n="error_private_requires_login"')
+    !is_string($paste_form)
+    || !str_contains($paste_form, 'class="length-meter-row"')
+    || !str_contains($paste_form, 'length-meter-quota')
+    || !str_contains($paste_form, 'data-i18n="storage_quota_notice"')
 ) {
-    $failures[] = 'The guest private-entry notice does not link to the sign-in form';
+    $failures[] = 'The editor does not place the quota notice beside the length meter';
 }
 $submit_source = file_get_contents($root . '/src/submit.php');
 if (
@@ -613,7 +613,7 @@ if (!is_string($admin_page)) {
         substr_count($admin_page, 'class="admin-action-dialog"') !== count($admin_dialog_ids)
         || substr_count($admin_page, 'data-admin-dialog-open') !== count($admin_dialog_ids)
         || !str_contains($admin_page, '<details class="admin-audit-log">')
-        || !str_contains($admin_page, '<summary data-i18n="admin_audit_log">')
+        || !str_contains($admin_page, '<summary id="admin-audit-title" data-i18n="admin_audit_log">')
     ) {
         $failures[] = 'Administration actions or the audit log are not presented as dialogs/collapsible card';
     }
@@ -711,20 +711,15 @@ if (
     $failures[] = 'Admin clear buttons are affected by search-submit spacing or lack a zero-margin alignment reset';
 }
 
-$pastebin_page = file_get_contents($root . '/src/pastebin.php');
-$view_page = file_get_contents($root . '/src/view.php');
 $length_script = file_get_contents($root . '/src/assets/js/length-meter.js');
 if (
-    !is_string($pastebin_page)
-    || !str_contains($pastebin_page, 'data-length-meter-for="input_text"')
-    || !is_string($view_page)
-    || !str_contains($view_page, 'data-length-meter-for="edit_text"')
-    || !str_contains($view_page, 'data-length-meter-for="reply_text"')
+    !is_string($paste_form)
+    || !str_contains($paste_form, 'data-length-meter-for="input_text"')
     || !is_string($length_script)
     || !str_contains($length_script, 'TextEncoder')
     || !str_contains($length_script, 'data-length-meter-for')
 ) {
-    $failures[] = 'Paste length meter is missing from create/edit/reply forms or its script';
+    $failures[] = 'Paste length meter is missing from the editor or its script';
 }
 
 $register_page = file_get_contents($root . '/src/auth/register.php');
@@ -752,7 +747,7 @@ $asset_consumers = [
     '/src/auth/register.php',
     '/src/auth/request_reset.php',
     '/src/view.php',
-    '/src/pastebin.php',
+    '/src/includes/paste_form.php',
 ];
 if (
     !is_string($asset_helper)
@@ -776,9 +771,9 @@ if (
     || !str_contains($view_page, 'OPNG_MAX_RENDERED_LINE_NUMBERS')
     || !str_contains($view_page, 'line_numbers_hidden')
     || !str_contains($view_page, 'no-line-numbers')
-    || str_contains($view_page, "assets/vendor/highlight.min.js?v=<?php echo filemtime")
+    || str_contains($view_page, 'highlight.min.js')
 ) {
-    $failures[] = 'View page must cap rendered line numbers and only load the highlighter when needed';
+    $failures[] = 'View page must cap rendered line numbers and leave the highlighter to its worker';
 }
 if (
     !is_string($admin_styles)

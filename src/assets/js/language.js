@@ -29,18 +29,13 @@
 
     // The server sets <html lang> from the opng_lang cookie (then
     // Accept-Language). Prefer that value so the first paint and the
-    // JavaScript state cannot disagree; fall back to localStorage for
-    // visitors upgrading from versions that only stored the language there.
+    // JavaScript state cannot disagree.
     let savedLang = readLanguageCookie();
     if (!validLanguages.includes(savedLang)) {
-        savedLang = document.documentElement.lang || "";
-    }
-    if (!validLanguages.includes(savedLang)) {
-        savedLang = localStorage.getItem("lang") || "en";
+        savedLang = document.documentElement.lang;
     }
     if (!validLanguages.includes(savedLang)) savedLang = "en";
     writeLanguageCookie(savedLang);
-    localStorage.setItem("lang", savedLang);
     document.documentElement.lang = savedLang;
 
     // Dates arrive in UTC. Show them in the visitor's time zone with the
@@ -126,9 +121,8 @@
             const selectedLang = this.value;
             if (!validLanguages.includes(selectedLang)) return;
 
-            // Save to localStorage and to the cookie the server uses to
-            // render the language before the first paint (UX-04).
-            localStorage.setItem("lang", selectedLang);
+            // Save it to the cookie that the server uses to render the
+            // language before the first paint (UX-04).
             writeLanguageCookie(selectedLang);
             savedLang = selectedLang;
 
