@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Open Pastebin NG - start Apple Container services (F3).
 #
 # Usage:
@@ -23,7 +24,7 @@ Usage: start.sh [--db-only] [--build] [--env FILE] [--image IMAGE]
   --build        Rebuild the application image before starting it
   --db-only      Start MariaDB for account provisioning; do not start the app
   --env FILE     Environment file (default: deploy/apple-container/opng.env)
-  --image IMAGE  Application image name (default: opng-app:1.5.0)
+  --image IMAGE  Application image name (default: opng-app:1.5.1)
 
 The script never deletes volumes or the database.
 EOT
@@ -70,7 +71,7 @@ done
 set -a
 . "$env_file"
 set +a
-[ -n "$image" ] || image="${OPNG_IMAGE:-opng-app:1.5.0}"
+[ -n "$image" ] || image="${OPNG_IMAGE:-opng-app:1.5.1}"
 
 for required in OPNG_DB_NAME OPNG_DB_USER OPNG_DB_PASS OPNG_DB_ROOT_PASSWORD; do
     eval "value=\${$required:-}"

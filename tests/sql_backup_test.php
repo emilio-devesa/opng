@@ -1,5 +1,7 @@
 <?php
 
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 require __DIR__ . '/../src/includes/sql_backup.php';
 
 $root = dirname(__DIR__);

@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Configures test listeners inside the disposable Alpine app image only (as root).
 set -eu
 umask 022

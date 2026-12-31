@@ -1,0 +1,55 @@
+name: Image source code
+
+# Called by release.yml after the image is published: collects the source code
+# of its GPL programs, which every release must offer (OPS-10). Run it by hand
+# with a published version to try it; that run publishes nothing.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published image version, for example 1.5.1
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  sources:
+    name: Collect the source code of the image
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
+        with:
+          platforms: arm64
+
+      - name: Collect the recipes and the original source files
+        env:
+          VERSION: ${{ inputs.version }}
+          IMAGE: ghcr.io/${{ github.repository_owner }}/opng
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          sh deploy/apple-container/sources.sh "$IMAGE:$VERSION" "dist/opng-app-${VERSION}-sources.tar"
+          cd dist
+          sha256sum "opng-app-${VERSION}-sources.tar" > SHA256SUMS-sources
+          cat SHA256SUMS-sources
+
+      - name: Keep the archive for the publish job
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-sources
+          path: |
+            dist/opng-app-*-sources.tar
+            dist/SHA256SUMS-sources
+          if-no-files-found: error

@@ -1,4 +1,7 @@
 <?php
+
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 /**
  * Prune old audit-log rows for Open Pastebin NG (SEC-14).
  *

@@ -1,5 +1,7 @@
 <?php
 
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 require __DIR__ . '/../src/includes/topic_search.php';
 require __DIR__ . '/../src/includes/pagination_cursor.php';
 require __DIR__ . '/../src/includes/api_listing.php';

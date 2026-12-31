@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // MFA enrollment QR code.
 //
 // Renders the otpauth:// URI from the data attribute into an SVG QR code with

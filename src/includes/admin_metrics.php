@@ -1,5 +1,7 @@
 <?php
 
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 /**
  * Admin dashboard metrics with a short-lived MySQL cache.
  *

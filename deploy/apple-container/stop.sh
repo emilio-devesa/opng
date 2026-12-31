@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Open Pastebin NG - stop Apple Container services (F3).
 #
 # Usage:

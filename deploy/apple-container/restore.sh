@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Open Pastebin NG - restore a backup into the running container (F3).
 #
 # Usage:
@@ -99,7 +100,7 @@ restore_env="$stage/credentials"
 set -- --network "${OPNG_NETWORK:-opng-net}" --read-only --tmpfs /tmp \
     --mount "type=bind,source=$stage/input,target=/input,readonly" \
     --mount "type=bind,source=$stage/work,target=/work" \
-    --env-file "$restore_env" --entrypoint php "${OPNG_IMAGE:-opng-app:1.5.0}" tools/restore.php --file=/input/dump.sql
+    --env-file "$restore_env" --entrypoint php "${OPNG_IMAGE:-opng-app:1.5.1}" tools/restore.php --file=/input/dump.sql
 if [ -f "$stage/input/checksum" ]; then
     set -- "$@" --checksum=/input/checksum
 fi

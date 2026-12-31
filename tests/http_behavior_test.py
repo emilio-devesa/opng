@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Opt-in HTTP regressions that submit the forms exactly as a visitor receives them.
 
 Each scenario reads the rendered form, fills in the controls it offers and posts

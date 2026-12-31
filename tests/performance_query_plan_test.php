@@ -1,5 +1,7 @@
 <?php
 
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 if (getenv('OPNG_TEST_ALLOW_PERFORMANCE_FIXTURES') !== '1') {
     throw new RuntimeException('Run this query-plan test only against an isolated disposable database.');
 }

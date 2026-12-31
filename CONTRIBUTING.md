@@ -29,6 +29,13 @@ Open an issue describing the problem or use case, the proposed behavior, and any
 
 Never commit `src/config.php`, credentials, production data, or other secrets. The repository intentionally ignores the local config file.
 
+## License of contributions
+
+OPNG is distributed under the GNU General Public License, version 2 or later (`GPL-2.0-or-later`). By sending a contribution you agree to release it under that license, and you confirm that you have the right to do so. You keep your copyright.
+
+- Start each new code file with the comment `SPDX-License-Identifier: GPL-2.0-or-later`, like the existing ones. `tests/release_contract_test.php` checks it.
+- If you include code, images or text by somebody else, say where they come from and under which license, and add them to [`NOTICE`](NOTICE). The license must be compatible with GPL version 2 or later.
+
 ## Communication
 
 - Use GitHub issues for reproducible bugs and improvement proposals, and pull request discussions for implementation and review.
@@ -94,7 +101,7 @@ You need Composer and the versions of PHP, its extensions and MySQL or MariaDB l
 | `tools/` | CLI tools for administrators (installer, migrations, doctor, backups, maintenance) and for development (seeder, release and vendor builders). |
 | `deploy/` | Example deployment configuration, including Nginx. |
 | `docs/` | Installation, upgrade, backup/restore, security and website guides. |
-| `.github/workflows/` | Reusable CI suite (`ci-tests.yml`), branch CI, release gate and container workflow. |
+| `.github/workflows/` | Reusable CI suite (`ci-tests.yml`), branch CI, release gate, container workflow and source code of the image. |
 | `screenshots/` | Project screenshots used by the README and the GitHub Pages site. |
 | `gh-pages` branch | Static project website (no PHP application files). See [`docs/WEBSITE.md`](docs/WEBSITE.md). |
 
@@ -106,7 +113,7 @@ The application version has a single source of truth: `OPNG_VERSION` in `src/inc
 2. Update the current version in `README.md`, `docs/APPLE-CONTAINER.md`, `deploy/apple-container/` and `tools/build_release.sh`, and add the corresponding release section to `CHANGELOG.md`, with the release date instead of `unreleased`. `tests/release_contract_test.php` fails when a version is left behind, and `release.yml` when the date is missing.
 3. Refresh the screenshots and the version/features on the `gh-pages` site if the interface or release changed.
 4. Run `composer lint`, `composer phpstan` and the non-database tests listed above.
-5. Push the tag `vX.Y.Z`. `release.yml` runs every test again, builds the packages and the container image, and publishes the GitHub Release at the end. To repeat it for a tag that already exists, run `gh workflow run release.yml --ref vX.Y.Z`; never move a published tag.
+5. Push the tag `vX.Y.Z`. `release.yml` runs every test again, builds the packages and the container image, collects the source code of its GPL programs, and publishes the GitHub Release at the end. To repeat it for a tag that already exists, run `gh workflow run release.yml --ref vX.Y.Z`; never move a published tag.
 
 The footer reads the constant at runtime, so no template needs to be edited.
 

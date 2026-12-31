@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Search help as an accessible disclosure: in addition to hover/focus on
 // desktop, a click (or tap) opens and closes the explanation, and Escape closes it.
 (function () {

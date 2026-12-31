@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Build the classic shared-hosting release artifact (F2).
 #
 # Usage (from any directory):
-#   bash tools/build_release.sh [--version 1.5.0] [--output dist]
+#   bash tools/build_release.sh [--version 1.5.1] [--output dist]
 #
 # Produces:
 #   dist/opng-<version>-classic.zip
@@ -101,7 +102,7 @@ case "$output" in
 esac
 
 # Only runtime, schema, operational tools and deployment documentation.
-contents=(src database tools deploy docs README.md CHANGELOG.md LICENSE)
+contents=(src database tools deploy docs README.md CHANGELOG.md LICENSE NOTICE)
 pending="$(git -C "$root" status --porcelain --untracked-files=all -- "${contents[@]}")" \
     || { echo "ERROR: the package can only be built from a Git checkout." >&2; exit 1; }
 if [[ -n "$pending" ]]; then

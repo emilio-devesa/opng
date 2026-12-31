@@ -1,11 +1,12 @@
 # syntax=docker/dockerfile:1.7
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Open Pastebin NG - Apple Container image (F3).
 #
 # One application image with Nginx, PHP-FPM and supervisord. MariaDB runs in a
 # separate official container on the private `opng-net` network.
 #
 # Build (Apple Container):
-#   container build -t opng-app:1.5.0 -f deploy/apple-container/Containerfile .
+#   container build -t opng-app:1.5.1 -f deploy/apple-container/Containerfile .
 #
 # The image never contains secrets or src/config.php: configuration arrives
 # through OPNG_* environment variables and config.example.php.
@@ -42,6 +43,7 @@ WORKDIR /var/www/opng
 COPY src/ /var/www/opng/src/
 COPY database/ /var/www/opng/database/
 COPY tools/ /var/www/opng/tools/
+COPY LICENSE NOTICE /var/www/opng/
 COPY deploy/php/opng.ini /usr/local/etc/php/conf.d/zz-opng.ini
 COPY deploy/apple-container/php-fpm.conf /usr/local/etc/php-fpm.d/zz-opng.conf
 COPY deploy/apple-container/nginx.conf /etc/nginx/nginx.conf

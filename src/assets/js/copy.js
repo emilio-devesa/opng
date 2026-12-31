@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // The ?v= of this script, for the files that it loads later (PERF-21).
 const assetVersion = new URL(document.currentScript.src).search;
 

@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Open Pastebin NG - container healthcheck (F3).
 # Returns 0 only when Nginx answers and /healthz.php reports status ok.
 set -eu

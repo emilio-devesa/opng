@@ -1,5 +1,7 @@
 <?php
 
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 /**
  * Reproducible phase 10 benchmark (PERF-10/12/13/14/17).
  *
